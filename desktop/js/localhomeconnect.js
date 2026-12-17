@@ -5,6 +5,20 @@
   const endpoint = "plugins/localhomeconnect/core/ajax/localhomeconnect.ajax.php";
   if (!root) return;
 
+  const selector = root.querySelector("#sel_localhomeconnectWidget");
+  const preview = root.querySelector("#localhomeconnectWidgetPreview");
+  if (selector && preview) {
+    const updatePreview = () => { preview.dataset.mode = selector.value; };
+    selector.addEventListener("change", updatePreview);
+    // Le core appelle printEqLogic après avoir rempli le formulaire (sans événement garanti).
+    window.printEqLogic = function (equipment) {
+      selector.value = String(equipment.display?.widgetTmpl ?? 1);
+      if (selector.selectedIndex < 0) selector.value = "0";
+      updatePreview();
+    };
+    updatePreview();
+  }
+
   function request(action, data, success, failure) {
     domUtils.ajax({
       type: "POST", url: endpoint, dataType: "json",

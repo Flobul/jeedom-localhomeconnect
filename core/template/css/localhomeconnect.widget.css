@@ -131,8 +131,8 @@
 .localhomeconnect-zone-card.is-active .localhomeconnect-zone-icon { background: var(--lhc-accent); }
 .localhomeconnect-zone-card.is-active .localhomeconnect-zone-icon i { animation: localhomeconnect-flame 1.7s ease-in-out infinite; }
 .localhomeconnect-zone-card.is-idle { min-height: 90px; opacity: .72; }
-.localhomeconnect-zone-card.is-idle .localhomeconnect-zone-details { display: none; }
-.localhomeconnect-zone-card.is-flex-zone.is-idle { display: none; }
+/* Un foyer inactif peut avoir des informations explicitement visibles. */
+.localhomeconnect-zone-card.is-idle .localhomeconnect-zone-metrics:empty { display: none; }
 .localhomeconnect-zone-card.has-residual-heat { border-color: #e09a31; opacity: 1; }
 .localhomeconnect-zone-card.has-residual-heat .localhomeconnect-zone-icon { color: #7b4700; background: #ffc15a; }
 
@@ -160,7 +160,7 @@
 .localhomeconnect-command-active .localhomeconnect-command-icon { background: #25a9df; box-shadow: 0 0 0 4px rgba(37, 169, 223, .15); }
 .localhomeconnect-command-content { flex: 1 1 auto; min-width: 0; text-align: center; }
 .localhomeconnect-command-content > .cmd { width: 100% !important; margin: 0 !important; }
-.localhomeconnect-widget-command.history:hover { border-color: var(--lhc-accent); }
+.localhomeconnect-live-value.history:hover { text-decoration: underline; }
 .localhomeconnect-command-action { min-height: 58px; }
 .localhomeconnect-progress { height: 8px; margin-top: 6px; overflow: hidden; border-radius: 8px; background: rgba(127, 127, 127, .25); }
 .localhomeconnect-progress > span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #2aa7d6, var(--lhc-accent)); transition: width .3s ease; }
@@ -182,20 +182,87 @@
 }
 
 .localhomeconnect-offline .localhomeconnect-offline-message { display: block; }
-.localhomeconnect-offline .localhomeconnect-page[data-page="principal"] .localhomeconnect-command-info { display: none; }
 .localhomeconnect-offline .localhomeconnect-zone-card { filter: grayscale(1); opacity: .55; }
 .localhomeconnect-offline .localhomeconnect-zone-card .localhomeconnect-live-value,
 .localhomeconnect-offline .localhomeconnect-zone-card .localhomeconnect-zone-details { visibility: hidden; }
 .localhomeconnect-offline .localhomeconnect-command-action { filter: grayscale(1); opacity: .42; pointer-events: none; }
 
-@media (max-width: 640px) {
-  .localhomeconnect-tabs { overflow-x: auto; }
-  .localhomeconnect-tab { flex: 0 0 auto; }
-  .localhomeconnect-tab i { margin-right: 2px; }
-  .localhomeconnect-page, .localhomeconnect-widget-mobile .localhomeconnect-page { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .localhomeconnect-zone-card { min-height: 125px; }
+/* Chaque réglage occupe une case ; ses contrôles s’adaptent à la largeur de cette case. */
+.localhomeconnect-widget .localhomeconnect-tabs { overflow-x: auto; }
+.localhomeconnect-widget .localhomeconnect-tab { flex-shrink: 0; flex-basis: auto; }
+.localhomeconnect-widget .localhomeconnect-page { grid-template-columns: repeat(auto-fit, minmax(min(100%, 168px), 1fr)); }
+.localhomeconnect-widget .localhomeconnect-slider-card { container: lhc-slider / inline-size; }
+.localhomeconnect-widget button[data-role="none"] { margin: 0; width: auto; }
+.localhomeconnect-widget .localhomeconnect-slider { display: block; width: 100%; min-width: 0; text-align: left; }
+.localhomeconnect-widget .localhomeconnect-metric,
+.localhomeconnect-widget .localhomeconnect-slider { font-variant-numeric: tabular-nums; }
+.localhomeconnect-widget .localhomeconnect-metric { display: flex; flex-direction: column; gap: 5px; align-items: flex-start; text-align: left; min-width: 0; }
+.localhomeconnect-caption { opacity: .86; font-size: .95em; line-height: 1.35; }
+.localhomeconnect-metric .localhomeconnect-live-value { font-size: 1.5em; font-weight: 600; line-height: 1.2; margin: 0; white-space: normal; }
+.localhomeconnect-readings { display: flex; gap: 10px; align-items: flex-start; }
+.localhomeconnect-readings > * { flex: 1 1 0; }
+.localhomeconnect-readings > * + * { border-left: 1px solid var(--lhc-border); padding-left: 10px; }
+.localhomeconnect-slider [data-zone-role="target"], .localhomeconnect-feedback { color: var(--lhc-value, var(--lhc-accent)); }
+.localhomeconnect-widget.localhomeconnect-oven { --lhc-value: #ae4c0e; }
+.localhomeconnect-adjust { display: grid; grid-template-columns: min(21%, 44px) minmax(0, 1fr) min(21%, 44px); align-items: start; gap: 9px; margin-top: 7px; }
+.localhomeconnect-widget .localhomeconnect-adjust button[data-step] {
+  width: 100%; min-width: 0; height: 44px; padding: 0; margin: 0; cursor: pointer;
+  color: inherit; background: var(--lhc-card); border: 1px solid var(--lhc-border);
+  font-size: 21px; line-height: 1; border-radius: 10px;
 }
-
-@media (max-width: 380px) {
-  .localhomeconnect-page { grid-template-columns: 1fr; }
+.localhomeconnect-adjust button:disabled { opacity: .42; cursor: default; }
+.localhomeconnect-adjust button:hover:not(:disabled) { color: var(--lhc-value, var(--lhc-accent)); border-color: var(--lhc-accent); }
+.localhomeconnect-adjust :focus-visible { outline: 2px solid var(--lhc-accent); outline-offset: 1px; }
+.localhomeconnect-rail { min-width: 0; }
+.localhomeconnect-rail input[type="range"] {
+  /* Jeedom colore les champs de formulaire, y compris les curseurs. */
+  --form-bg-color: transparent;
+  -webkit-appearance: none; appearance: none; display: block;
+  width: 100%; height: 44px; margin: 0; padding: 0; border: 0; cursor: pointer;
+  background: linear-gradient(to right, var(--lhc-accent) var(--lhc-fill, 0%), var(--lhc-border) var(--lhc-fill, 0%)) center / 100% 6px no-repeat;
+  touch-action: pan-y;
+}
+.localhomeconnect-rail input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 20px; height: 20px; border: 3px solid var(--lhc-accent);
+  border-radius: 50%; background: var(--lhc-thumb, #fff); box-shadow: 0 1px 4px #0002;
+}
+.localhomeconnect-rail input[type="range"]::-moz-range-thumb {
+  width: 14px; height: 14px; border: 3px solid var(--lhc-accent); border-radius: 50%; background: var(--lhc-thumb, #fff);
+}
+.localhomeconnect-rail .localhomeconnect-no-value::-webkit-slider-thumb { visibility: hidden; }
+.localhomeconnect-rail .localhomeconnect-no-value::-moz-range-thumb { visibility: hidden; }
+.localhomeconnect-scale { display: flex; justify-content: space-between; gap: 6px; margin-top: -5px; font-size: .82em; opacity: .82; }
+.localhomeconnect-feedback { display: block; text-align: center; font-weight: 600; line-height: 1.4; }
+.localhomeconnect-feedback:empty { display: none; }
+.localhomeconnect-widget[data-lhc-layout="grouped"] .localhomeconnect-page,
+.localhomeconnect-widget[data-lhc-layout="separate"] .localhomeconnect-page { grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); }
+.localhomeconnect-widget[data-lhc-layout="grouped"] .localhomeconnect-readings .localhomeconnect-live-value { font-size: 1.9em; }
+.localhomeconnect-widget:not([data-lhc-layout="classic"]) .localhomeconnect-slider-card .localhomeconnect-command-icon { display: none; }
+.localhomeconnect-widget[data-lhc-layout="compact"] .localhomeconnect-page { grid-template-columns: minmax(0, 1fr); gap: 0; }
+.localhomeconnect-widget[data-lhc-layout="compact"] .localhomeconnect-page .localhomeconnect-widget-command {
+  min-height: 0; padding: 8px 4px; border: 0; border-bottom: 1px solid var(--lhc-border);
+  border-radius: 0; background: transparent; box-shadow: none;
+}
+.localhomeconnect-widget[data-lhc-layout="compact"] .localhomeconnect-metric { flex-direction: row; justify-content: space-between; align-items: center; flex-wrap: wrap; }
+.localhomeconnect-widget[data-lhc-layout="compact"] .localhomeconnect-live-value { font-size: 1.15em; }
+.localhomeconnect-widget[data-lhc-layout="compact"] .localhomeconnect-command-icon { flex-basis: 21px; width: 21px; height: 21px; font-size: .8em; }
+.localhomeconnect-widget .localhomeconnect-progress[hidden] { display: none; }
+.localhomeconnect-widget.localhomeconnect-offline .localhomeconnect-command-info { display: none; }
+.localhomeconnect-offline .localhomeconnect-slider .localhomeconnect-live-value { visibility: hidden; }
+[data-theme="core2019_Dark"] .localhomeconnect-widget { --lhc-value: #94d8b8; --lhc-border: #ffffff38; --lhc-thumb: #262626; }
+[data-theme="core2019_Dark"] .localhomeconnect-widget.localhomeconnect-oven { --lhc-value: #ffaf71; }
+[data-theme="core2019_Dark"] .localhomeconnect-widget.localhomeconnect-hob { --lhc-value: #ff9a89; }
+[data-theme="core2019_Dark"] .localhomeconnect-offline-message { color: #ffd48b; }
+[data-theme="core2019_Dark"] .localhomeconnect-tabs { background-color: var(--eq-bg-color, #262c32); }
+@container lhc-slider (max-width: 350px) {
+  .localhomeconnect-slider-card .localhomeconnect-command-icon { display: none; }
+  .localhomeconnect-widget[data-lhc-layout="grouped"] .localhomeconnect-readings .localhomeconnect-live-value { font-size: 1.45em; }
+  .localhomeconnect-adjust { gap: 5px; }
+}
+@container lhc-slider (max-width: 190px) {
+  .localhomeconnect-readings { flex-direction: column; }
+  .localhomeconnect-readings > * + * { border: none; padding: 0; }
+  .localhomeconnect-adjust { gap: 3px; }
+  .localhomeconnect-rail { display: contents; }
+  .localhomeconnect-scale { grid-area: 2 / 1 / 3 / -1; margin-top: 0; }
 }

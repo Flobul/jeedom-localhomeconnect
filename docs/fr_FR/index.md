@@ -43,7 +43,24 @@ Les informations se mettent à jour automatiquement. Depuis le widget d’un app
 
 Pour démarrer un programme à distance, vérifiez que la porte est fermée et que le contrôle à distance est autorisé sur l’appareil. Certaines actions peuvent être indisponibles pendant un programme.
 
-Les commandes supplémentaires se trouvent dans l’onglet **Commandes** de l’équipement. L’option **Widget du core Jeedom** permet d’utiliser l’affichage standard de Jeedom si vous le préférez.
+Les commandes supplémentaires se trouvent dans l’onglet **Commandes** de l’équipement.
+
+### Choisir le widget d’un appareil
+
+Dans la fiche de l’équipement, sélectionnez **Widget**. L’aperçu sous la liste est un exemple avec un four, sans effet sur votre appareil. **Sauvegardez** pour appliquer le même choix au dashboard et au mobile. Les équipements existants conservent leur sélection.
+
+| Présentation | Ce qui change |
+| --- | --- |
+| Widget du core Jeedom | Jeedom gère toute la tuile. |
+| Widget LocalHomeConnect | Présentation par défaut, avec onglets et cartes par fonction. |
+| LocalHomeConnect — Groupée | La consigne et son curseur sont réunis. Sur un four compatible, la température mesurée apparaît à côté de la consigne. |
+| LocalHomeConnect — Séparée | La consigne visible dispose de sa propre carte, distincte du réglage. |
+| LocalHomeConnect — Compacte | Les valeurs sont alignées à droite sur des lignes plus courtes. |
+| LocalHomeConnect — Commandes du core Jeedom | LocalHomeConnect conserve les onglets et les cartes, Jeedom affiche les widgets des commandes. |
+
+Le contenu dépend du modèle et des commandes cochées **Afficher**. Un widget explicitement affecté à une commande reste prioritaire. Pour afficher uniquement la consigne, laissez son information visible et masquez l’action de réglage.
+
+Sur les curseurs LocalHomeConnect, utilisez **−** et **+** pour changer d’un pas ou déplacez le curseur. La valeur sélectionnée n’est envoyée qu’au relâchement du curseur. **En attente** ne signifie pas que l’appareil a accepté la consigne : vérifiez la valeur reçue. Le symbole **—** indique une valeur inconnue, pas un zéro.
 
 Les réglages **Communication locale** et **Diagnostic et sécurité** peuvent généralement conserver leurs valeurs par défaut. Modifiez-les uniquement pour un besoin particulier ou à la demande du support.
 

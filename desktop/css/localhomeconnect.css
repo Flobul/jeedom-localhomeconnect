@@ -194,3 +194,62 @@
         flex-basis: 100% !important;
     }
 }
+
+/* Illustration inerte : aucun identifiant de commande ni gestionnaire Jeedom. */
+.localhomeconnect-widget-preview {
+    --sample-ink: #26323a;
+    --sample-surface: #fff;
+    --sample-line: #dce1e4;
+    --sample-heat: #aa490d;
+    margin: 10px 0 0;
+    max-width: 410px;
+}
+[data-theme="core2019_Dark"] .localhomeconnect-widget-preview {
+    --sample-ink: #e6eaee;
+    --sample-surface: #262c32;
+    --sample-line: #505960;
+    --sample-heat: #ffaf71;
+}
+.localhomeconnect-widget-preview figcaption { margin-bottom: 5px; font-size: 12px; opacity: .8; }
+.localhomeconnect-widget-preview .lhc-sample {
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--sample-ink);
+    background: var(--sample-surface);
+    border: 1px solid var(--sample-line);
+    border-radius: 8px;
+    overflow: hidden;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+}
+.lhc-sample-name, .lhc-sample-tabs, .lhc-sample-grid .lhc-sample-range { display: flex; align-items: center; justify-content: space-between; gap: 7px; }
+.lhc-sample-name { padding: 5px 10px; background: var(--eqTitle-bg-color, #36665c); color: var(--eqTitle-color, white); font-weight: 600; }
+.lhc-sample-tabs { padding: 4px 7px 0; }
+.lhc-sample-tabs > * { flex: 1; padding: 3px; border-bottom: 2px solid var(--sample-line); }
+.lhc-sample-tabs b { color: var(--sample-heat); border-color: currentColor; }
+.lhc-sample-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding: 7px; overflow-wrap: anywhere; }
+.lhc-sample-grid > div { padding: 7px; border: 1px solid var(--sample-line); border-radius: 9px; }
+.lhc-sample-grid strong, .lhc-sample-grid em { display: block; font-size: 16px; font-style: normal; }
+.lhc-sample-grid .fas { margin-right: 4px; color: var(--sample-heat); }
+.lhc-sample-target strong { color: var(--sample-heat); }
+.lhc-sample-range i { flex: 1; position: relative; height: 5px; border-radius: 9px; background: linear-gradient(to right, #d67a35 53%, var(--sample-line) 53%); }
+.lhc-sample-range i::after { content: ''; position: absolute; top: 50%; left: 53%; transform: translate(-50%, -50%); width: 13px; height: 13px; background: var(--sample-surface); border: 2px solid #d67a35; border-radius: 50%; }
+.lhc-sample-range > span { display: grid; place-items: center; width: min(21%, 25px); height: 26px; font-size: 17px; border: 1px solid var(--sample-line); border-radius: 6px; background: rgba(127, 127, 127, .09); }
+.localhomeconnect-widget-preview .lhc-sample-grid .lhc-sample-range { flex-wrap: wrap; gap: 3px; }
+.lhc-sample-range small { display: flex; flex-basis: 100%; justify-content: space-between; font-size: 10px; opacity: .82; }
+.lhc-sample-range small span { white-space: nowrap; }
+.lhc-sample-time em, .localhomeconnect-widget-preview[data-mode="0"] .lhc-sample-tabs,
+.localhomeconnect-widget-preview:is([data-mode="0"], [data-mode="5"]) :is(.lhc-sample-range > span, .lhc-sample-range small, .lhc-sample-time strong) { display: none; }
+.localhomeconnect-widget-preview:is([data-mode="0"], [data-mode="5"]) .lhc-sample-time em { display: block; }
+.localhomeconnect-widget-preview:is([data-mode="0"], [data-mode="5"]) .lhc-sample-range i { height: 3px; background: #79b25a; }
+.localhomeconnect-widget-preview[data-mode="0"] .lhc-sample-grid > div { border: none; }
+.localhomeconnect-widget-preview[data-mode="0"] .lhc-sample-grid .fas { display: none; }
+.localhomeconnect-widget-preview[data-mode="1"] .lhc-sample-target,
+.localhomeconnect-widget-preview[data-mode="2"] .lhc-sample-temp { padding-bottom: 3px; border-bottom: 0; border-radius: 9px 9px 0 0; }
+.localhomeconnect-widget-preview[data-mode="1"] .lhc-sample-range { grid-area: 2 / 2; }
+.localhomeconnect-widget-preview:is([data-mode="1"], [data-mode="2"]) .lhc-sample-range { margin-top: -6px; border-top: 0; border-radius: 0 0 9px 9px; }
+.localhomeconnect-widget-preview[data-mode="2"] .lhc-sample-target { margin-top: -6px; border-block: 0; border-radius: 0; }
+.localhomeconnect-widget-preview[data-mode="2"] .lhc-sample-time { grid-area: 1 / 2 / 4 / 3; align-content: center; }
+.localhomeconnect-widget-preview[data-mode="4"] .lhc-sample-grid { grid-template-columns: 1fr; gap: 0; }
+.localhomeconnect-widget-preview[data-mode="4"] .lhc-sample-grid > div { display: flex; align-items: center; padding: 4px; border: 0; border-bottom: 1px solid var(--sample-line); border-radius: 0; }
+.localhomeconnect-widget-preview[data-mode="4"] strong { margin-left: auto; font-size: 14px; }

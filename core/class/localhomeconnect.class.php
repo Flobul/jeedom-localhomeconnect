@@ -19,6 +19,21 @@ require_once __DIR__ . '/LocalHomeConnectStorage.php';
  */
 class localhomeconnect extends eqLogic
 {
+    public static $_pluginVersion = '0.13.0';
+    public static $_widgetPossibility = array('custom' => true, 'custom::layout' => true);
+    public static $_encryptConfigKey = array('homeconnect_password', 'daemon_token');
+
+    /** @var LocalHomeConnectProfileStore|null Magasin de profils partagé durant la requête PHP. */
+    private static $profileStoreInstance = null;
+
+    /** @var int Profondeur du verrou réentrant de cycle de vie du démon. */
+    private static $daemonLifecycleLockDepth = 0;
+
+    /** @var resource|null Descripteur conservant le verrou du démon. */
+    private static $daemonLifecycleLockHandle = null;
+
+    /** @var bool Protection du stockage déjà vérifiée pendant cette requête. */
+    private static $privateStorageChecked = false;
 
     public static function getConfigForCommunity($_separator = '<br>')
     {
@@ -89,22 +104,6 @@ class localhomeconnect extends eqLogic
         $lines[] = '<!-- JEEDOM_PLUGIN_DIAGNOSTICS_END -->';
         return implode($_separator, $lines) . $_separator;
     }
-
-    public static $_pluginVersion = '0.12.0';
-    public static $_widgetPossibility = array('custom' => true, 'custom::layout' => true);
-    public static $_encryptConfigKey = array('homeconnect_password', 'daemon_token');
-
-    /** @var LocalHomeConnectProfileStore|null Magasin de profils partagé durant la requête PHP. */
-    private static $profileStoreInstance = null;
-
-    /** @var int Profondeur du verrou réentrant de cycle de vie du démon. */
-    private static $daemonLifecycleLockDepth = 0;
-
-    /** @var resource|null Descripteur conservant le verrou du démon. */
-    private static $daemonLifecycleLockHandle = null;
-
-    /** @var bool Protection du stockage déjà vérifiée pendant cette requête. */
-    private static $privateStorageChecked = false;
 
     /**
      * Retourne le répertoire privé du plugin en le créant si nécessaire.
@@ -2420,6 +2419,13 @@ class localhomeconnect extends eqLogic
         return self::securePrivateStorage();
     }
 
+    /** Les valeurs historiques 0 et 1 conservent leur signification. */
+    public function widgetLayout()
+    {
+        $layouts = array('core', 'classic', 'grouped', 'separate', 'compact', 'native');
+        return $layouts[(int) $this->getDisplay('widgetTmpl', 1)] ?? 'core';
+    }
+
     /**
      * Restitue le widget personnalisé ou délègue au core Jeedom.
      *
@@ -2428,7 +2434,8 @@ class localhomeconnect extends eqLogic
      */
     public function toHtml($_version = 'dashboard')
     {
-        if ((int) $this->getDisplay('widgetTmpl', 1) !== 1) {
+        $layout = $this->widgetLayout();
+        if ($layout === 'core') {
             return parent::toHtml($_version);
         }
         $version = jeedom::versionAlias($_version);
@@ -2448,6 +2455,7 @@ class localhomeconnect extends eqLogic
             $deviceType = 'hob';
         }
         $replace['#device_class#'] = preg_replace('/[^a-z0-9_-]/', '', $deviceType);
+        $replace['#widget_layout#'] = $layout;
         $replace['#device_type#'] = htmlspecialchars($deviceType, ENT_QUOTES, 'UTF-8');
         $replace['#commands#'] = $this->renderWidgetCommands($version, $isOnline);
         $refresh = $this->getCmd('action', 'refresh');
@@ -2482,21 +2490,7 @@ class localhomeconnect extends eqLogic
             return $this->renderCookingWidgetCommands($version, $canExecute, $deviceType);
         }
         $groups = array('principal' => array(), 'programmes' => array(), 'entretien' => array(), 'consommation' => array(), 'informations' => array());
-        $commands = $this->getCmd();
-        $controlledInfoIds = array();
-        foreach ($commands as $candidate) {
-            if ($candidate->getType() === 'action' && (int) $candidate->getValue() > 0) {
-                $controlledInfoIds[(int) $candidate->getValue()] = true;
-            }
-        }
-        $renderedToggles = array();
-        foreach ($commands as $command) {
-            if (!$command->getIsVisible() || in_array($command->getLogicalId(), array('refresh', 'connected', 'ready', 'connection_state'), true)) {
-                continue;
-            }
-            if ($command->getType() === 'info' && isset($controlledInfoIds[(int) $command->getId()])) {
-                continue;
-            }
+        foreach ($this->widgetEntries($version) as list($command, $body)) {
             $feature = (string) $command->getConfiguration('feature', '');
             $category = (string) $command->getConfiguration('category', '');
             $group = null;
@@ -2520,10 +2514,8 @@ class localhomeconnect extends eqLogic
             ) {
                 $group = 'principal';
             }
-            if ($group === null) {
-                continue;
-            }
-            $content = $this->renderWidgetCommandCard($command, $version, $canExecute, $group, $renderedToggles);
+            $group = $group ?? 'informations';
+            $content = $this->renderWidgetCommandCard($command, $version, $canExecute, $group, $body);
             if ($content !== '') {
                 $groups[$group][] = $content;
             }
@@ -2543,7 +2535,7 @@ class localhomeconnect extends eqLogic
                 continue;
             }
             $active = $first ? ' active' : '';
-            $navigation .= '<button type="button" class="localhomeconnect-tab' . $active . '" data-page="' . $key . '"><i class="' . $labels[$key][0] . '"></i> ' . $labels[$key][1] . '</button>';
+            $navigation .= '<button type="button" data-role="none" class="localhomeconnect-tab' . $active . '" data-page="' . $key . '"><i class="' . $labels[$key][0] . '"></i> ' . $labels[$key][1] . '</button>';
             $pages .= '<section class="localhomeconnect-page' . $active . '" data-page="' . $key . '">' . implode('', $commands) . '</section>';
             $first = false;
         }
@@ -2564,38 +2556,21 @@ class localhomeconnect extends eqLogic
         $groups = $isHob
             ? array('foyers' => array(), 'programmes' => array(), 'ventilation' => array(), 'reglages' => array(), 'entretien' => array(), 'consommation' => array())
             : array('principal' => array(), 'reglages' => array(), 'entretien' => array(), 'consommation' => array());
-        $controlledInfoIds = array();
-        foreach ($this->getCmd('action') as $action) {
-            if ((int) $action->getValue() > 0) {
-                $controlledInfoIds[(int) $action->getValue()] = true;
-            }
-        }
-        $renderedToggles = array();
         $zones = array();
-        foreach ($this->getCmd() as $command) {
+        $native = $this->widgetLayout() === 'native';
+        $groups['informations'] = array();
+        foreach ($this->widgetEntries($version) as list($command, $body)) {
             $feature = (string) $command->getConfiguration('feature', '');
-            $semanticName = $feature . ' ' . (string) $command->getName();
-            $forceOvenCookingAction = !$isHob
-                && $command->getType() === 'action'
-                && (int) $command->getConfiguration('obsolete', 0) !== 1
-                && (
-                    in_array($command->getLogicalId(), array('select_program', 'start_program'), true)
-                    || preg_match('/(?:Program|Programme|Temperature|Température|Setpoint|Timer|Minuteur|Duration|Durée|AlarmClock|StartIn|FinishIn)/iu', $semanticName)
-                );
-            if ((!$command->getIsVisible() && !$forceOvenCookingAction) || in_array($command->getLogicalId(), array(
-                'refresh', 'test_communication', 'connected', 'ready', 'connection_state',
-                'selected_program_uid'
-            ), true)) {
-                continue;
-            }
             $category = (string) $command->getConfiguration('category', '');
-            if ($isHob && $command->getType() === 'info'
-                && preg_match('/Cooking\.Hob\.Status\.Zone\.(\d+)\.([^.]+)$/i', $feature, $matches)) {
-                $zones[$matches[1]][$matches[2]] = $command;
-                continue;
-            }
-            if ($command->getType() === 'info' && isset($controlledInfoIds[(int) $command->getId()])) {
-                continue;
+            if ($isHob && !$native && $command->getType() === 'info' && self::usesDefaultTemplate($command, $version)
+                && preg_match('/Cooking\.Hob\.Status\.Zone\.(\d+)\.(State|OperationState|PowerLevel|ActiveProgram|RemainingProgramTime|ProgramProgress|CookingSensorLevel|FryingSensorLevel)$/', $feature, $matches)) {
+                // Deux infos peuvent occuper le même emplacement : ne pas écraser
+                // la première, conserver la suivante dans une carte individuelle.
+                $slot = array('OperationState' => 'State', 'FryingSensorLevel' => 'CookingSensorLevel')[$matches[2]] ?? $matches[2];
+                if (!isset($zones[$matches[1]][$slot])) {
+                    $zones[$matches[1]][$slot] = $command;
+                    continue;
+                }
             }
 
             $group = '';
@@ -2626,10 +2601,10 @@ class localhomeconnect extends eqLogic
             } elseif ($command->getType() === 'action' || in_array($category, array('settings', 'commands'), true)) {
                 $group = 'reglages';
             }
-            if ($group === '' || !array_key_exists($group, $groups)) {
-                continue;
+            if ($group === '') {
+                $group = $isHob && strpos($feature, 'Cooking.Hob.Status.Zone.') !== false ? 'foyers' : 'informations';
             }
-            $card = $this->renderWidgetCommandCard($command, $version, $canExecute, $group, $renderedToggles, ' localhomeconnect-cooking-command');
+            $card = $this->renderWidgetCommandCard($command, $version, $canExecute, $group, $body, ' localhomeconnect-cooking-command');
             if ($card !== '') {
                 if (!$isHob && $group === 'principal') {
                     $groups[$group][] = array(
@@ -2653,7 +2628,7 @@ class localhomeconnect extends eqLogic
 
         if ($isHob) {
             $order = array('100', '200', '300', '400', '120', '340');
-            foreach ($order as $zoneId) {
+            foreach (array_unique(array_merge($order, array_keys($zones))) as $zoneId) {
                 if (!isset($zones[$zoneId])) {
                     continue;
                 }
@@ -2674,6 +2649,7 @@ class localhomeconnect extends eqLogic
             'entretien' => array('fas fa-exclamation-triangle', __('Entretien', __FILE__)),
             'consommation' => array('fas fa-bolt', __('Consommation', __FILE__)),
         );
+        $labels['informations'] = array('fas fa-info-circle', __('Informations', __FILE__));
         return self::renderWidgetPages($groups, $labels);
     }
 
@@ -2690,6 +2666,16 @@ class localhomeconnect extends eqLogic
         $semanticName = (string) $command->getConfiguration('feature', '') . ' ' . (string) $command->getName();
         if ($logicalId === 'select_program') {
             return 10;
+        }
+        // Les températures disponibles restent à côté du réglage, même en mode séparé.
+        if ($command->getType() === 'info') {
+            $feature = $command->getConfiguration('feature');
+            if ($feature === 'Cooking.Oven.Status.CurrentCavityTemperature') {
+                return 18;
+            }
+            if ($feature === 'Cooking.Oven.Option.SetpointTemperature') {
+                return 19;
+            }
         }
         if ($command->getType() === 'action' && preg_match('/(?:Temperature|Température|Setpoint)/iu', $semanticName)) {
             return 20;
@@ -2710,67 +2696,162 @@ class localhomeconnect extends eqLogic
     }
 
     /**
+     * Prépare les regroupements avant le tri. Un lien action → info ne suffit
+     * jamais à masquer l'info : sa valeur doit être rendue dans la carte.
+     * @return array<int,array{0:cmd,1:string}>
+     */
+    private function widgetEntries($version)
+    {
+        $layout = $this->widgetLayout();
+        $entries = $byId = $byLogicalId = array();
+        $cavity = null;
+        foreach ($this->getCmd() as $cmd) {
+            if ((int) $cmd->getConfiguration('obsolete', 0) === 1) {
+                continue;
+            }
+            $id = (int) $cmd->getId();
+            $byId[$id] = $cmd;
+            if (!$cmd->getIsVisible() || in_array($cmd->getLogicalId(), array('refresh', 'connected', 'test_communication', 'selected_program_uid', 'ready', 'connection_state'), true)) {
+                continue;
+            }
+            $entries[$id] = array($cmd, '');
+            $byLogicalId[$cmd->getLogicalId()] = $cmd;
+            if ($cmd->getType() === 'info' && $cmd->getSubType() === 'numeric'
+                && $cmd->getConfiguration('feature') === 'Cooking.Oven.Status.CurrentCavityTemperature'
+                && self::usesDefaultTemplate($cmd, $version)) {
+                $cavity = $cmd;
+            }
+        }
+        if ($layout === 'native') {
+            return $entries;
+        }
+        foreach ($entries as $id => list($action)) {
+            if ($action->getType() !== 'action' || !self::usesDefaultTemplate($action, $version)) {
+                continue;
+            }
+            $stateId = (int) $action->getValue();
+            $state = $byId[$stateId] ?? null;
+            if (!$state || $state->getType() !== 'info') {
+                continue;
+            }
+            $inline = isset($entries[$stateId]) && $layout !== 'separate' && self::usesDefaultTemplate($state, $version);
+            if ($action->getSubType() === 'slider' && $state->getSubType() === 'numeric') {
+                $measure = $layout === 'grouped' && $cavity && $state !== $cavity && isset($entries[$cavity->getId()])
+                    && $state->getConfiguration('feature') === 'Cooking.Oven.Option.SetpointTemperature'
+                    && $action->getConfiguration('feature') === 'Cooking.Oven.Option.SetpointTemperature'
+                    ? $cavity : null;
+                $html = self::renderSlider($action, $state, $measure, $inline);
+                if ($html === '') {
+                    continue;
+                }
+                $entries[$id][1] = $html;
+                if ($measure) {
+                    unset($entries[$measure->getId()]);
+                }
+            } elseif ($state->getSubType() === 'binary' && preg_match('/^write_(\d+)_on$/', $action->getLogicalId(), $matches)) {
+                $off = $byLogicalId['write_' . $matches[1] . '_off'] ?? null;
+                if (!$off || $off->getType() !== 'action' || (int) $off->getValue() !== $stateId || !self::usesDefaultTemplate($off, $version)) {
+                    continue;
+                }
+                $entries[$id][1] = '<label class="localhomeconnect-switch"><span>' . htmlspecialchars($state->getName(), ENT_QUOTES, 'UTF-8') . '</span>'
+                    . '<input type="checkbox" data-role="none" class="localhomeconnect-toggle" role="switch"'
+                    . ' data-on-cmd_id="' . $id . '" data-off-cmd_id="' . (int) $off->getId() . '"'
+                    . ' data-state-cmd_id="' . $stateId . '"' . ((int) $state->execCmd() === 1 ? ' checked' : '')
+                    . '><span class="localhomeconnect-switch-track"><i></i></span></label>';
+                unset($entries[$off->getId()]);
+            } else {
+                continue;
+            }
+            if ($inline) {
+                unset($entries[$stateId]);
+            }
+        }
+        return $entries;
+    }
+
+    private static function usesDefaultTemplate($command, $version)
+    {
+        return in_array($command->getTemplate($version, ''), array('', 'default', 'core::default'), true);
+    }
+
+    private static function renderMetric($command, $role = 'metric')
+    {
+        return '<div class="localhomeconnect-metric"><span class="localhomeconnect-caption">'
+            . htmlspecialchars($command->getName(), ENT_QUOTES, 'UTF-8') . '</span>'
+            . self::renderLiveWidgetValue($command, $role, true) . '</div>';
+    }
+
+    /** Laisser Jeedom gérer les actions sans état exploitable ou bornes fiables. */
+    private static function renderSlider($action, $state, $measure, $inline)
+    {
+        $min = $action->getConfiguration('minValue');
+        $max = $action->getConfiguration('maxValue');
+        $step = $action->getConfiguration('step', 1);
+        foreach (array($min, $max, $step) as $number) {
+            if (!is_numeric($number) || !is_finite((float) $number)) {
+                return '';
+            }
+        }
+        if ($min >= $max || $step <= 0) {
+            return '';
+        }
+        $name = htmlspecialchars($state->getIsVisible() ? $state->getName() : $action->getName(), ENT_QUOTES, 'UTF-8');
+        $unit = htmlspecialchars(trim((string) $state->getUnite()), ENT_QUOTES, 'UTF-8');
+        $raw = $state->execCmd();
+        $value = is_numeric($raw) ? (string) (float) $raw : '';
+        $html = '<div class="localhomeconnect-slider cmd" data-type="action" data-subtype="slider" data-cmd_id="' . (int) $action->getId()
+            . '" data-state-cmd_id="' . (int) $state->getId() . '" data-current-value="' . $value . '" data-unit="' . $unit . '"'
+            . ' data-preview="' . htmlspecialchars(__('Aperçu', __FILE__), ENT_QUOTES, 'UTF-8') . '" data-wait="' . htmlspecialchars(__('En attente', __FILE__), ENT_QUOTES, 'UTF-8') . '"'
+            . ' data-timeout="' . htmlspecialchars(__('Consigne non confirmée', __FILE__), ENT_QUOTES, 'UTF-8') . '">';
+        $html .= '<div class="localhomeconnect-readings">' . ($measure ? self::renderMetric($measure, 'measured') : '')
+            . ($inline ? self::renderMetric($state, 'target') : '<span class="localhomeconnect-caption">' . $name . '</span>') . '</div>';
+        return $html . '<div class="localhomeconnect-adjust">'
+            . '<button type="button" data-role="none" data-step="-1" aria-label="' . htmlspecialchars(__('Diminuer', __FILE__), ENT_QUOTES, 'UTF-8') . ' : ' . $name . '">−</button>'
+            . '<div class="localhomeconnect-rail"><input type="range" data-role="none" aria-label="' . $name . '" min="' . (float) $min
+            . '" max="' . (float) $max . '" step="' . (float) $step . '" value="' . ($value !== '' ? $value : (float) $min) . '">'
+            . '<div class="localhomeconnect-scale"><span>' . (float) $min . ' ' . $unit . '</span><span>' . (float) $max . ' ' . $unit . '</span></div></div>'
+            . '<button type="button" data-role="none" data-step="1" aria-label="' . htmlspecialchars(__('Augmenter', __FILE__), ENT_QUOTES, 'UTF-8') . ' : ' . $name . '">+</button></div>'
+            . '<span class="localhomeconnect-feedback" role="status"></span></div>';
+    }
+
+    /**
      * Rend une commande dans une carte homogène.
      *
      * @param cmd $command Commande Jeedom.
      * @param string $version Version du widget.
      * @param bool $canExecute Appareil connecté.
      * @param string $group Groupe visuel.
-     * @param array<string,bool> $renderedToggles Toggles déjà rendus.
+     * @param string $commandHtml Contenu déjà composé, sinon rendu individuel.
      * @param string $extraClass Classe complémentaire.
      * @return string
      */
-    private function renderWidgetCommandCard($command, $version, $canExecute, $group, &$renderedToggles, $extraClass = '')
+    private function renderWidgetCommandCard($command, $version, $canExecute, $group, $commandHtml, $extraClass = '')
     {
         $feature = (string) $command->getConfiguration('feature', '');
-        $historyClass = $command->getType() === 'info' && $command->getSubType() === 'numeric' && $command->getIsHistorized()
-            ? ' cmd history cursor' : '';
-        $numericClass = $command->getType() === 'info' && $command->getSubType() === 'numeric'
-            ? ' localhomeconnect-widget-command-numeric localhomeconnect-widget-command-presented' : '';
         $disabled = !$canExecute && $command->getType() === 'action' ? ' localhomeconnect-command-disabled' : '';
-        $commandHtml = '';
-        if ($command->getType() === 'action' && preg_match('/^write_(\d+)_(on|off)$/', $command->getLogicalId(), $matches)) {
-            $toggleKey = $matches[1];
-            if (isset($renderedToggles[$toggleKey])) {
-                return '';
+        if ($commandHtml === '' && $this->widgetLayout() !== 'native' && $command->getType() === 'info'
+            && $command->getSubType() === 'numeric' && self::usesDefaultTemplate($command, $version)) {
+            $commandHtml = self::renderMetric($command);
+            if ($command->getUnite() === '%') {
+                $commandHtml .= self::renderProgress($command);
             }
-            $on = $this->getCmd('action', 'write_' . $toggleKey . '_on');
-            $off = $this->getCmd('action', 'write_' . $toggleKey . '_off');
-            if (is_object($on) && is_object($off)) {
-                $state = cmd::byId((int) $on->getValue());
-                $checked = is_object($state) && (int) $state->execCmd() === 1;
-                $label = is_object($state) ? $state->getName() : __('Activation', __FILE__);
-                $commandHtml = '<label class="localhomeconnect-switch">'
-                    . '<span>' . htmlspecialchars($label, ENT_QUOTES, 'UTF-8') . '</span>'
-                    . '<input type="checkbox" class="localhomeconnect-toggle" role="switch"'
-                    . ' data-on-cmd_id="' . (int) $on->getId() . '" data-off-cmd_id="' . (int) $off->getId() . '"'
-                    . ' data-state-cmd_id="' . (is_object($state) ? (int) $state->getId() : '') . '"'
-                    . ($checked ? ' checked' : '') . '><span class="localhomeconnect-switch-track"><i></i></span></label>';
-                $renderedToggles[$toggleKey] = true;
-            }
-        }
-        if ($commandHtml === '') {
+        } elseif ($commandHtml !== '' && $command->getSubType() === 'slider') {
+            $extraClass .= ' localhomeconnect-slider-card';
+        } elseif ($commandHtml === '') {
             $commandHtml = $command->toHtml($version);
         }
         if (!is_string($commandHtml) || $commandHtml === '') {
             return '';
         }
-        $percentage = '';
-        if ($command->getType() === 'info' && $command->getSubType() === 'numeric' && $command->getUnite() === '%') {
-            $numericValue = max(0, min(100, (float) $command->execCmd()));
-            $percentage = '<div class="localhomeconnect-progress" data-progress-cmd_id="' . (int) $command->getId()
-                . '" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'
-                . $numericValue . '"><span style="width:' . $numericValue . '%"></span></div>';
-        }
         $icon = self::widgetIcon($feature, $group, $command->getType());
         $liveAttributes = ' data-feature="' . htmlspecialchars($feature, ENT_QUOTES, 'UTF-8') . '"';
-        if ($command->getType() === 'info') {
+        if ($command->getType() === 'info' && preg_match('/OperationState$/', $feature)) {
             $liveAttributes .= ' data-current-value="' . htmlspecialchars((string) $command->execCmd(), ENT_QUOTES, 'UTF-8') . '"';
         }
         return '<div class="localhomeconnect-widget-command localhomeconnect-command-' . $command->getType()
-            . $historyClass . $numericClass . $disabled . $extraClass . '" data-cmd_id="' . (int) $command->getId() . '"' . $liveAttributes . '>'
+            . $disabled . $extraClass . '" data-cmd_id="' . (int) $command->getId() . '"' . $liveAttributes . '>'
             . '<span class="localhomeconnect-command-icon"><i class="' . $icon . '"></i></span>'
-            . '<div class="localhomeconnect-command-content">' . $commandHtml . $percentage . '</div></div>';
+            . '<div class="localhomeconnect-command-content">' . $commandHtml . '</div></div>';
     }
 
     /**
@@ -2788,12 +2869,12 @@ class localhomeconnect extends eqLogic
             : sprintf(__('Zone %s', __FILE__), $zoneId);
         $parts = explode(' — ', $translated);
         $zoneName = count($parts) > 1 ? end($parts) : sprintf(__('Zone %s', __FILE__), $zoneId);
-        $state = $commands['State'] ?? ($commands['OperationState'] ?? null);
+        $state = $commands['State'] ?? null;
         $power = $commands['PowerLevel'] ?? null;
         $program = $commands['ActiveProgram'] ?? null;
         $remaining = $commands['RemainingProgramTime'] ?? null;
         $progress = $commands['ProgramProgress'] ?? null;
-        $sensor = $commands['CookingSensorLevel'] ?? ($commands['FryingSensorLevel'] ?? null);
+        $sensor = $commands['CookingSensorLevel'] ?? null;
         $stateValue = is_object($state) ? (string) $state->execCmd() : '';
         $powerValue = is_object($power) ? (string) $power->execCmd() : '';
         $combined = strtolower($stateValue . ' ' . $powerValue);
@@ -2822,15 +2903,21 @@ class localhomeconnect extends eqLogic
         }
         $html .= '</div>';
         if (is_object($progress)) {
-            $value = max(0, min(100, (float) $progress->execCmd()));
             $html .= '<div class="localhomeconnect-zone-progress-label"><span>' . __('Progression', __FILE__) . '</span>'
                 . self::renderLiveWidgetValue($progress, 'progress', true) . '</div>'
-                . '<div class="localhomeconnect-progress" data-progress-cmd_id="' . (int) $progress->getId()
-                . '" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' . $value
-                . '"><span style="width:' . $value . '%"></span></div>';
+                . self::renderProgress($progress);
         }
         $html .= '</div></article>';
         return $html;
+    }
+
+    private static function renderProgress($command)
+    {
+        $value = $command->execCmd();
+        $level = is_numeric($value) ? max(0, min(100, (float) $value)) : null;
+        return '<div class="localhomeconnect-progress" data-progress-cmd_id="' . (int) $command->getId()
+            . '" role="progressbar" aria-label="' . htmlspecialchars($command->getName(), ENT_QUOTES, 'UTF-8') . '" aria-valuemin="0" aria-valuemax="100"'
+            . ($level === null ? ' hidden' : ' aria-valuenow="' . $level . '"') . '><span style="width:' . ($level ?? 0) . '%"></span></div>';
     }
 
     /**
@@ -2849,12 +2936,13 @@ class localhomeconnect extends eqLogic
         $value = (string) $command->execCmd();
         $unit = trim((string) $command->getUnite());
         $display = trim($value) === '' ? '—' : $value;
-        if ($unit !== '' && stripos($display, $unit) === false) {
+        if ($display !== '—' && $unit !== '' && stripos($display, $unit) === false) {
             $display .= ' ' . $unit;
         }
         $historyClass = $history && $command->getSubType() === 'numeric' && $command->getIsHistorized()
-            ? ' cmd history cursor' : '';
-        return '<span class="localhomeconnect-live-value' . $historyClass . '" data-zone-role="' . $role
+            ? ' history cursor' : '';
+        return '<span class="cmd localhomeconnect-live-value' . $historyClass . '" data-type="info" data-subtype="'
+            . htmlspecialchars($command->getSubType(), ENT_QUOTES, 'UTF-8') . '" data-zone-role="' . $role
             . '" data-lhc-live-cmd="' . (int) $command->getId() . '" data-cmd_id="' . (int) $command->getId()
             . '" data-unit="' . htmlspecialchars($unit, ENT_QUOTES, 'UTF-8') . '" data-current-value="'
             . htmlspecialchars($value, ENT_QUOTES, 'UTF-8') . '">' . htmlspecialchars($display, ENT_QUOTES, 'UTF-8') . '</span>';
@@ -2878,7 +2966,7 @@ class localhomeconnect extends eqLogic
                 continue;
             }
             $active = $first ? ' active' : '';
-            $navigation .= '<button type="button" class="localhomeconnect-tab' . $active . '" data-page="' . $key . '"><i class="'
+            $navigation .= '<button type="button" data-role="none" class="localhomeconnect-tab' . $active . '" data-page="' . $key . '"><i class="'
                 . $labels[$key][0] . '"></i> ' . $labels[$key][1] . '</button>';
             $pages .= '<section class="localhomeconnect-page localhomeconnect-cooking-page' . $active . '" data-page="' . $key . '">'
                 . implode('', $cards) . '</section>';
@@ -2906,7 +2994,7 @@ class localhomeconnect extends eqLogic
             '/ChildLock|KeyLock|Lock/i' => 'fas fa-lock',
             '/Door/i' => 'fas fa-door-closed',
             '/Progress|Phase/i' => 'fas fa-tasks',
-            '/Remaining|Duration|FinishIn|StartIn/i' => 'fas fa-hourglass-half',
+            '/Remaining|Elapsed|Duration|FinishIn|StartIn/i' => 'fas fa-hourglass-half',
             '/Water|Rinse/i' => 'fas fa-tint',
             '/WiFiSignal/i' => 'fas fa-wifi',
             '/Energy|Power|Consumption/i' => 'fas fa-bolt',

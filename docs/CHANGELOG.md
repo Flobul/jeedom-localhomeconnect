@@ -3,6 +3,13 @@
 
 
 
+## Non publié
+
+## Version 0.13.0 (17/12/2026)
+
+- Quatre présentations supplémentaires sont proposées pour chaque appareil, avec un aperçu avant enregistrement : groupée, séparée, compacte ou avec les commandes du core Jeedom.
+- Les consignes ne disparaissent plus lorsqu’un réglage leur est associé. Chaque curseur tient sur une tuile, avec les boutons − et + de part et d’autre de la piste, même sur mobile. La valeur reçue reste distincte de celle en cours de sélection. Les durées sont plus lisibles et la progression n’est plus affichée en double.
+
 ## Version 0.12.0 (08/11/2026)
 - Le brouillon Community inclut un diagnostic technique propre au plugin, agrégé et sans identifiants ni secrets, sans connexion aux appareils.
 

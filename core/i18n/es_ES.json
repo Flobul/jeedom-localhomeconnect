@@ -1307,6 +1307,11 @@
         "Évacuation extérieure": "Desagüe exterior"
     },
     "plugins\/localhomeconnect\/core\/class\/localhomeconnect.class.php": {
+        "Aperçu": "Vista previa",
+        "En attente": "En espera",
+        "Consigne non confirmée": "Consigna no confirmada",
+        "Diminuer": "Disminuir",
+        "Augmenter": "Aumentar",
         "%d commande(s) Home Connect ignorée(s) : la limite de %d entités par équipement est atteinte": "%d comando(s) de Home Connect ignorado(s): se ha alcanzado el límite de %d entidades por dispositivo",
         "%d profil(s)": "%d perfil(es)",
         "Action LocalHomeConnect invalide": "Acción LocalHomeConnect no válida",
@@ -1600,6 +1605,17 @@
         "Terminer la redirection SingleKey": "Finalizar el redireccionamiento de SingleKey"
     },
     "plugins\/localhomeconnect\/desktop\/php\/localhomeconnect.php": {
+        "LocalHomeConnect — Groupée": "LocalHomeConnect — Agrupada",
+        "LocalHomeConnect — Séparée": "LocalHomeConnect — Separada",
+        "LocalHomeConnect — Compacte": "LocalHomeConnect — Compacta",
+        "LocalHomeConnect — Commandes du core Jeedom": "LocalHomeConnect — Comandos del núcleo de Jeedom",
+        "Aperçu indicatif · Dashboard et mobile": "Vista orientativa · Panel y móvil",
+        "Four": "Horno",
+        "Cuisson": "Cocción",
+        "Réglages": "Ajustes",
+        "Température": "Temperatura",
+        "Consigne": "Consigna",
+        "Temps écoulé": "Tiempo transcurrido",
         "401 - Accès non autorisé": "401 - Acceso no autorizado",
         "Actions": "Acciones",
         "Activer": "Activar",

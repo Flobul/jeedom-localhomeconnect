@@ -95,7 +95,7 @@ foreach ((array) ($daemon['devices'] ?? array()) as $runtime) {
                         } ?>
                         <?php echo $eqLogic->getIsEnable() ? '<i class="far fa-check-square" data-title="{{Équipement activé}}"></i>' : '<i class="far fa-square" data-title="{{Équipement non activé}}"></i>'; ?>
                         <?php echo $eqLogic->getIsVisible() ? '<i class="fas fa-eye" data-title="{{Équipement visible}}"></i>' : '<i class="fas fa-eye-slash" data-title="{{Équipement non visible}}"></i>'; ?>
-                        <?php echo (int) $eqLogic->getDisplay('widgetTmpl', 1) === 1 ? '<i class="fas jeedomapp-design-jeedom" data-title="{{Widget LocalHomeConnect}}"></i>' : '<i class="fas jeedomapp-home-jeedom" data-title="{{Widget Jeedom}}"></i>'; ?>
+                        <?php echo $eqLogic->widgetLayout() !== 'core' ? '<i class="fas jeedomapp-design-jeedom" data-title="{{Widget LocalHomeConnect}}"></i>' : '<i class="fas jeedomapp-home-jeedom" data-title="{{Widget Jeedom}}"></i>'; ?>
                     </span>
                 </div>
             <?php } ?>
@@ -137,7 +137,35 @@ foreach ((array) ($daemon['devices'] ?? array()) as $runtime) {
                             } ?>
                         </div></div>
                         <div class="form-group"><label class="col-sm-4 control-label">{{Options}}</label><div class="col-sm-7"><label class="checkbox-inline"><input type="checkbox" class="eqLogicAttr" data-l1key="isEnable">{{Activer}}</label><label class="checkbox-inline"><input type="checkbox" class="eqLogicAttr" data-l1key="isVisible">{{Visible}}</label></div></div>
-                        <div class="form-group"><label class="col-sm-4 control-label">{{Widget}}</label><div class="col-sm-7"><select class="eqLogicAttr form-control" data-l1key="display" data-l2key="widgetTmpl"><option value="0">{{Widget du core Jeedom}}</option><option value="1">{{Widget LocalHomeConnect}}</option></select></div></div>
+                        <div class="form-group">
+                            <label class="col-sm-4 control-label" for="sel_localhomeconnectWidget">{{Widget}}</label>
+                            <div class="col-sm-7">
+                                <select id="sel_localhomeconnectWidget" class="eqLogicAttr form-control" data-l1key="display" data-l2key="widgetTmpl" aria-describedby="localhomeconnectWidgetPreview">
+                                    <option value="0">{{Widget du core Jeedom}}</option>
+                                    <option value="1" selected>{{Widget LocalHomeConnect}}</option>
+                                    <option value="2">{{LocalHomeConnect — Groupée}}</option>
+                                    <option value="3">{{LocalHomeConnect — Séparée}}</option>
+                                    <option value="4">{{LocalHomeConnect — Compacte}}</option>
+                                    <option value="5">{{LocalHomeConnect — Commandes du core Jeedom}}</option>
+                                </select>
+                                <figure class="localhomeconnect-widget-preview" id="localhomeconnectWidgetPreview" data-mode="1">
+                                    <figcaption>{{Aperçu indicatif · Dashboard et mobile}}</figcaption>
+                                    <div class="lhc-sample" aria-hidden="true">
+                                        <div class="lhc-sample-name"><i class="fas fa-link"></i>{{Four}}<i class="fas fa-sync"></i></div>
+                                        <div class="lhc-sample-tabs"><b>{{Cuisson}}</b><span>{{Réglages}}</span></div>
+                                        <div class="lhc-sample-grid">
+                                            <div class="lhc-sample-temp"><i class="fas fa-thermometer-half"></i>{{Température}} <strong>22 °C</strong></div>
+                                            <div class="lhc-sample-target"><i class="fas fa-crosshairs"></i>{{Consigne}} <strong>160 °C</strong></div>
+                                            <div class="lhc-sample-range">
+                                                <span>−</span><i></i><span>+</span>
+                                                <small><span>30 °C</span><span>300 °C</span></small>
+                                            </div>
+                                            <div class="lhc-sample-time"><i class="fas fa-hourglass-half"></i>{{Temps écoulé}} <strong>5 min 39 s</strong><em>5,65 min</em></div>
+                                        </div>
+                                    </div>
+                                </figure>
+                            </div>
+                        </div>
                     </div>
                     <div class="col-lg-6">
                         <legend><i class="fas fa-network-wired"></i> {{Informations locales}}</legend>

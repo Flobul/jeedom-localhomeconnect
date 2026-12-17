@@ -1,13 +1,140 @@
 "use strict";
 
 (function () {
+  // Jeedom déduplique les callbacks par leur source. Ne pas enfermer une instance
+  // du widget dans le callback global : elle peut être dupliquée ou remplacée.
+  function watch(element, id, callback) {
+    if (!/^\d+$/.test(id)) return;
+    element.dataset.lhcWatch = id;
+    element.addEventListener("lhc:update", event => callback(event.detail));
+    jeedom.cmd.addUpdateFunction(id, function (options) {
+      document.querySelectorAll('.localhomeconnect-widget [data-lhc-watch="' + id + '"]').forEach(node => {
+        node.dispatchEvent(new CustomEvent("lhc:update", { detail: options }));
+      });
+    });
+  }
+
+  function numeric(raw) {
+    if (raw == null || String(raw).trim() === "") return null;
+    const number = Number(String(raw).replace(",", "."));
+    return Number.isFinite(number) ? number : null;
+  }
+
+  const language = String(window.jeeFrontEnd?.language || document.documentElement.lang || "").replace("_", "-");
+  const locale = /^[a-z]{2,3}(-[a-z]{2})?$/i.test(language) ? language : undefined;
+  const numbers = new Intl.NumberFormat(locale, { maximumFractionDigits: 12 });
+  function formatted(raw, unit) {
+    const n = numeric(raw);
+    if (n === null) return "—";
+    const factor = { s: 1, min: 60, h: 3600 }[unit];
+    if (typeof factor === "number" && Number.isInteger(n * factor) && Math.abs(n * factor) >= 60) {
+      const seconds = Math.abs(n * factor);
+      const h = Math.floor(seconds / 3600);
+      const m = Math.floor(seconds / 60) % 60;
+      const s = seconds % 60;
+      const pad = x => String(x).padStart(2, "0");
+      return (n < 0 ? "−" : "") + (h ? h + " h " + pad(m) : m) + " min" + (s || !h ? " " + pad(s) + " s" : "");
+    }
+    return numbers.format(n) + (unit ? " " + unit : "");
+  }
+
+  function initializeSlider(slider) {
+    const input = slider.querySelector("input");
+    const feedback = slider.querySelector(".localhomeconnect-feedback");
+    const buttons = slider.querySelectorAll("[data-step]");
+    const min = Number(input.min), max = Number(input.max);
+    const unit = slider.dataset.unit;
+    const inline = slider.querySelector('[data-zone-role="target"]');
+    const scale = slider.querySelectorAll(".localhomeconnect-scale span");
+    scale[0].textContent = formatted(min, unit);
+    scale[1].textContent = formatted(max, unit);
+    let confirmed = numeric(slider.dataset.currentValue);
+    let online = false, editing = false, timer = null;
+
+    function paint(message) {
+      const current = editing || timer !== null ? input.valueAsNumber : confirmed;
+      const available = online && current !== null;
+      const pct = available ? Math.max(0, Math.min(100, 100 * (current - min) / (max - min))) : 0;
+      input.style.setProperty("--lhc-fill", pct + "%");
+      input.classList.toggle("localhomeconnect-no-value", !available);
+      input.setAttribute("aria-valuetext", available ? formatted(current, unit) : "—");
+      input.disabled = !online || timer !== null;
+      buttons.forEach(button => {
+        button.disabled = input.disabled || current === null || (button.dataset.step === "1" ? current >= max : current <= min);
+      });
+      feedback.textContent = online ? message || (inline ? "" : formatted(confirmed, unit)) : "";
+    }
+
+    function reset(message) {
+      window.clearTimeout(timer);
+      timer = null;
+      editing = false;
+      input.value = confirmed === null ? min : confirmed;
+      paint(message);
+    }
+
+    function submit() {
+      if (!online || timer !== null) return;
+      const requested = input.valueAsNumber;
+      if (requested === confirmed || !input.validity.valid || !Number.isFinite(requested)) {
+        reset();
+        return;
+      }
+      editing = false;
+      const timeout = window.setTimeout(() => reset(slider.dataset.timeout), 12000);
+      timer = timeout;
+      paint(slider.dataset.wait + " : " + formatted(requested, unit));
+      // Seul le retour de la commande info confirme l'écriture, pas le succès AJAX.
+      jeedom.cmd.execute({
+        id: slider.getAttribute("data-cmd_id"), value: { slider: input.value },
+        error: function () {
+          if (timer === timeout) reset(slider.dataset.timeout);
+        },
+      });
+    }
+
+    input.addEventListener("input", function () {
+      if (input.disabled) return;
+      editing = true;
+      paint(slider.dataset.preview + " : " + formatted(input.valueAsNumber, unit));
+    });
+    input.addEventListener("change", submit);
+    input.addEventListener("pointercancel", () => { if (editing) reset(); });
+    buttons.forEach(button => button.addEventListener("click", function () {
+      if (button.disabled) return;
+      if (button.dataset.step === "1") input.stepUp();
+      else input.stepDown();
+      submit();
+    }));
+    watch(slider, slider.getAttribute("data-state-cmd_id"), function (options) {
+      confirmed = numeric(options.value !== undefined ? options.value : options.display_value);
+      slider.dataset.currentValue = confirmed === null ? "" : confirmed;
+      if (editing) return;
+      // Une notification de l’ancienne valeur pendant l’envoi n’est pas un acquittement.
+      if (timer !== null && confirmed !== input.valueAsNumber) return;
+      reset();
+    });
+    return function (connected) {
+      if (connected !== online || !connected) {
+        online = connected;
+        reset();
+      }
+    };
+  }
+
   function initialize(widget) {
     if (widget.getAttribute("data-localhomeconnect-bound") === "1") return;
     widget.setAttribute("data-localhomeconnect-bound", "1");
     const health = widget.querySelector(".health");
     const connectedId = health?.getAttribute("data-cmd_id") || "";
 
+    const sliders = Array.from(widget.querySelectorAll(".localhomeconnect-slider"), initializeSlider);
     function setConnectionState(online) {
+      sliders.forEach(setOnline => setOnline(online));
+      widget.querySelectorAll(".localhomeconnect-command-action").forEach(card => {
+        card.toggleAttribute("inert", !online);
+        card.classList.toggle("localhomeconnect-command-disabled", !online);
+      });
       widget.setAttribute("data-online", online ? "true" : "false");
       widget.classList.toggle("localhomeconnect-offline", !online);
       const icon = health?.querySelector("i");
@@ -42,7 +169,7 @@
 
     widget.addEventListener("change", function (event) {
       const toggle = event.target.closest(".localhomeconnect-toggle");
-      if (!toggle) return;
+      if (!toggle || widget.dataset.online !== "true") return;
       const previous = !toggle.checked;
       const commandId = toggle.getAttribute(toggle.checked ? "data-on-cmd_id" : "data-off-cmd_id");
       toggle.disabled = true;
@@ -60,32 +187,25 @@
     widget.querySelectorAll(".localhomeconnect-toggle").forEach(function (toggle) {
       const stateId = toggle.getAttribute("data-state-cmd_id");
       if (!stateId) return;
-      jeedom.cmd.addUpdateFunction(stateId, function (_options) {
+      watch(toggle, stateId, function (_options) {
         const value = typeof _options.value !== "undefined" ? _options.value : _options.display_value;
         toggle.checked = ["1", "true", "on", "enabled"].includes(String(value).toLowerCase());
       });
     });
 
     widget.querySelectorAll(".localhomeconnect-progress").forEach(function (progress) {
-      if (progress.closest(".localhomeconnect-zone-card")) return;
-      const frame = progress.closest("[data-cmd_id]");
-      const commandId = progress.getAttribute("data-progress-cmd_id") || frame?.getAttribute("data-cmd_id");
-      if (!commandId) return;
-      jeedom.cmd.addUpdateFunction(commandId, function (_options) {
-        let value = parseFloat(String(typeof _options.value !== "undefined" ? _options.value : _options.display_value).replace(",", "."));
-        value = Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : 0;
-        progress.setAttribute("aria-valuenow", value);
-        const fill = progress.querySelector("span");
-        if (fill) fill.style.width = value + "%";
+      watch(progress, progress.getAttribute("data-progress-cmd_id"), function (options) {
+        const value = numeric(options.value !== undefined ? options.value : options.display_value);
+        progress.hidden = value === null;
+        if (progress.hidden) {
+          progress.removeAttribute("aria-valuenow");
+          return;
+        }
+        const percent = Math.max(0, Math.min(100, value));
+        progress.setAttribute("aria-valuenow", percent);
+        progress.querySelector("span").style.width = percent + "%";
       });
     });
-
-    function displayLiveValue(element, rawValue) {
-      const value = rawValue == null || String(rawValue).trim() === "" ? "—" : String(rawValue).trim();
-      const unit = element.getAttribute("data-unit") || "";
-      element.setAttribute("data-current-value", value === "—" ? "" : value);
-      element.textContent = unit && !value.toLowerCase().includes(unit.toLowerCase()) ? value + " " + unit : value;
-    }
 
     function synchronizeZone(zone) {
       const state = (zone.querySelector('[data-zone-role="state"]')?.getAttribute("data-current-value") || "").toLowerCase();
@@ -105,29 +225,22 @@
     }
 
     widget.querySelectorAll("[data-lhc-live-cmd]").forEach(function (element) {
-      const commandId = element.getAttribute("data-lhc-live-cmd");
-      if (!commandId) return;
-      jeedom.cmd.addUpdateFunction(commandId, function (_options) {
-        const value = typeof _options.display_value !== "undefined" ? _options.display_value : _options.value;
-        displayLiveValue(element, value);
+      const isNumber = element.dataset.subtype === "numeric";
+      function update(options) {
+        const raw = options.value !== undefined ? options.value : options.display_value;
+        const value = isNumber ? raw : options.display_value ?? raw;
+        const text = value == null ? "" : String(value).trim();
+        const unit = options.value === undefined && options.unit ? options.unit : element.dataset.unit;
+        element.dataset.currentValue = text;
+        element.textContent = isNumber ? formatted(text, unit) : text || "—";
         const zone = element.closest(".localhomeconnect-zone-card");
-        if (zone) {
-          if (element.getAttribute("data-zone-role") === "progress") {
-            let percentage = parseFloat(String(value).replace(",", "."));
-            percentage = Number.isFinite(percentage) ? Math.max(0, Math.min(100, percentage)) : 0;
-            const progress = zone.querySelector(".localhomeconnect-progress");
-            if (progress) {
-              progress.setAttribute("aria-valuenow", percentage);
-              const fill = progress.querySelector("span");
-              if (fill) fill.style.width = percentage + "%";
-            }
-          }
-          synchronizeZone(zone);
-        }
-      });
+        if (zone) synchronizeZone(zone);
+      }
+      watch(element, element.getAttribute("data-lhc-live-cmd"), update);
+      // Initialiser seulement la nouvelle instance : ne pas rediffuser un état
+      // en cache aux autres tuiles qui suivent la même commande.
+      update({ value: element.dataset.currentValue });
     });
-    widget.querySelectorAll(".localhomeconnect-zone-card").forEach(synchronizeZone);
-
     const operation = widget.querySelector('[data-feature$="OperationState"]');
     function syncOperatingState(rawValue) {
       const value = String(rawValue || "").toLowerCase();
@@ -139,7 +252,7 @@
     }
     if (operation) {
       syncOperatingState(operation.getAttribute("data-current-value"));
-      jeedom.cmd.addUpdateFunction(operation.getAttribute("data-cmd_id"), function (_options) {
+      watch(operation, operation.getAttribute("data-cmd_id"), function (_options) {
         const value = typeof _options.value !== "undefined" ? _options.value : _options.display_value;
         operation.setAttribute("data-current-value", value == null ? "" : value);
         syncOperatingState(value);
@@ -147,7 +260,7 @@
     }
 
     if (connectedId) {
-      jeedom.cmd.addUpdateFunction(connectedId, function (_options) {
+      watch(health, connectedId, function (_options) {
         const online = Number(typeof _options.value !== "undefined" ? _options.value : _options.display_value) === 1;
         setConnectionState(online);
       });
