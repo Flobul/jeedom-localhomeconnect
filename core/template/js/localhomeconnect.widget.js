@@ -193,12 +193,42 @@
       });
     });
 
+    // Les commandes Jeedom conservent leur dernière mesure. Ne vider que
+    // l'affichage du cycle, jamais les commandes ni leur historique.
+    const states = Array.from(widget.querySelectorAll("[data-lhc-cycle-state]"));
+    const cycleIdle = () => states.some(state => state.dataset.idle === "1");
+    const cycleReadings = [];
+    states.forEach(state => {
+      const idleValues = JSON.parse(state.dataset.idleValues);
+      watch(state, state.dataset.lhcCycleState, options => {
+        const raw = options.value ?? options.display_value ?? "";
+        const value = String(raw).trim().replace(/^BSH\.Common\.EnumType\.(?:Operation|Power)State\./i, "");
+        state.dataset.idle = idleValues.includes(value) ? "1" : "0";
+        if (cycleIdle()) cycleReadings.forEach(update => update({ value: null }));
+      });
+    });
+
+    function watchReading(element, id, update) {
+      if (!element.closest(".localhomeconnect-cycle-metric")) {
+        watch(element, id, update);
+        return;
+      }
+      cycleReadings.push(update);
+      // La nouvelle mesure peut précéder l'état de marche dans le même lot.
+      watch(element, id, options => {
+        queueMicrotask(() => {
+          if (!cycleIdle()) update(options);
+        });
+      });
+    }
+
     widget.querySelectorAll(".localhomeconnect-progress").forEach(function (progress) {
-      watch(progress, progress.getAttribute("data-progress-cmd_id"), function (options) {
+      watchReading(progress, progress.getAttribute("data-progress-cmd_id"), function (options) {
         const value = numeric(options.value !== undefined ? options.value : options.display_value);
         progress.hidden = value === null;
         if (progress.hidden) {
           progress.removeAttribute("aria-valuenow");
+          progress.querySelector("span").style.width = "0%";
           return;
         }
         const percent = Math.max(0, Math.min(100, value));
@@ -236,7 +266,7 @@
         const zone = element.closest(".localhomeconnect-zone-card");
         if (zone) synchronizeZone(zone);
       }
-      watch(element, element.getAttribute("data-lhc-live-cmd"), update);
+      watchReading(element, element.getAttribute("data-lhc-live-cmd"), update);
       // Initialiser seulement la nouvelle instance : ne pas rediffuser un état
       // en cache aux autres tuiles qui suivent la même commande.
       update({ value: element.dataset.currentValue });

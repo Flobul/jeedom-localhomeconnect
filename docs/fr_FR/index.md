@@ -62,6 +62,8 @@ Le contenu dépend du modèle et des commandes cochées **Afficher**. Un widget 
 
 Sur les curseurs LocalHomeConnect, utilisez **−** et **+** pour changer d’un pas ou déplacez le curseur. La valeur sélectionnée n’est envoyée qu’au relâchement du curseur. **En attente** ne signifie pas que l’appareil a accepté la consigne : vérifiez la valeur reçue. Le symbole **—** indique une valeur inconnue, pas un zéro.
 
+Les quatre présentations LocalHomeConnect (classique, groupée, séparée et compacte) masquent la barre de progression du four lorsqu’il indique « Inactif », « Prêt », un arrêt ou une mise en veille. La progression et les temps écoulé et restant affichent alors **—**. Une pause conserve les valeurs et la fin du programme laisse le résultat visible jusqu’au retour au repos. Si l’état est inconnu, les mesures disponibles restent affichées. Ce changement est uniquement visuel : les commandes, les historiques et les scénarios conservent leurs valeurs.
+
 Les réglages **Communication locale** et **Diagnostic et sécurité** peuvent généralement conserver leurs valeurs par défaut. Modifiez-les uniquement pour un besoin particulier ou à la demande du support.
 
 ## Vérifier que tout fonctionne

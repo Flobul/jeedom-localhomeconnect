@@ -19,7 +19,7 @@ require_once __DIR__ . '/LocalHomeConnectStorage.php';
  */
 class localhomeconnect extends eqLogic
 {
-    public static $_pluginVersion = '0.13.0';
+    public static $_pluginVersion = '0.14.0';
     public static $_widgetPossibility = array('custom' => true, 'custom::layout' => true);
     public static $_encryptConfigKey = array('homeconnect_password', 'daemon_token');
 
@@ -2543,6 +2543,45 @@ class localhomeconnect extends eqLogic
     }
 
     /**
+     * États de cycle du four, y compris si la commande d'état est masquée.
+     * Les mêmes libellés, traduits par le plugin, servent au rendu PHP et aux événements.
+     *
+     * @return array<int,array{idle:bool,values:string[]}>
+     */
+    private function ovenCycleStates()
+    {
+        $operation = 'BSH.Common.Status.OperationState';
+        $power = 'BSH.Common.Setting.PowerState';
+        $states = array();
+        foreach ($this->getCmd('info') as $info) {
+            $feature = (string) $info->getConfiguration('feature', '');
+            if (!in_array($feature, array($operation, $power), true) || (int) $info->getConfiguration('obsolete', 0) === 1) {
+                continue;
+            }
+            $values = array('Off', 'Standby', 'MainsOff', 'Mains Off', 'Disabled');
+            if ($feature === $operation) {
+                $values = array_merge($values, array('Inactive', 'Idle', 'Ready'));
+            }
+            $idle = array();
+            foreach ($values as $token) {
+                $idle[] = $token;
+                $idle[] = (string) LocalHomeConnectTranslator::value($feature, $token);
+            }
+            if ($info->getSubType() === 'binary') {
+                $idle[] = '0';
+                $idle[] = 'false';
+            }
+            $current = (string) preg_replace('/^BSH\.Common\.EnumType\.(?:Operation|Power)State\./i', '', trim((string) $info->execCmd()));
+            $idle = array_values(array_unique($idle));
+            $states[(int) $info->getId()] = array(
+                'idle' => in_array($current, $idle, true),
+                'values' => $idle,
+            );
+        }
+        return $states;
+    }
+
+    /**
      * Rend un widget métier pour un four ou une table de cuisson.
      *
      * @param string $version Version Jeedom.
@@ -2558,6 +2597,8 @@ class localhomeconnect extends eqLogic
             : array('principal' => array(), 'reglages' => array(), 'entretien' => array(), 'consommation' => array());
         $zones = array();
         $native = $this->widgetLayout() === 'native';
+        $cycleStates = !$isHob && !$native ? $this->ovenCycleStates() : array();
+        $cycleIdle = $cycleStates ? in_array(true, array_column($cycleStates, 'idle'), true) : null;
         $groups['informations'] = array();
         foreach ($this->widgetEntries($version) as list($command, $body)) {
             $feature = (string) $command->getConfiguration('feature', '');
@@ -2604,7 +2645,7 @@ class localhomeconnect extends eqLogic
             if ($group === '') {
                 $group = $isHob && strpos($feature, 'Cooking.Hob.Status.Zone.') !== false ? 'foyers' : 'informations';
             }
-            $card = $this->renderWidgetCommandCard($command, $version, $canExecute, $group, $body, ' localhomeconnect-cooking-command');
+            $card = $this->renderWidgetCommandCard($command, $version, $canExecute, $group, $body, ' localhomeconnect-cooking-command', $cycleIdle);
             if ($card !== '') {
                 if (!$isHob && $group === 'principal') {
                     $groups[$group][] = array(
@@ -2650,7 +2691,12 @@ class localhomeconnect extends eqLogic
             'consommation' => array('fas fa-bolt', __('Consommation', __FILE__)),
         );
         $labels['informations'] = array('fas fa-info-circle', __('Informations', __FILE__));
-        return self::renderWidgetPages($groups, $labels);
+        $html = self::renderWidgetPages($groups, $labels);
+        foreach ($cycleStates as $id => $state) {
+            $html .= '<span hidden data-lhc-cycle-state="' . $id . '" data-idle="' . (int) $state['idle']
+                . '" data-idle-values="' . htmlspecialchars((string) json_encode($state['values']), ENT_QUOTES, 'UTF-8') . '"></span>';
+        }
+        return $html;
     }
 
     /**
@@ -2774,11 +2820,11 @@ class localhomeconnect extends eqLogic
         return in_array($command->getTemplate($version, ''), array('', 'default', 'core::default'), true);
     }
 
-    private static function renderMetric($command, $role = 'metric')
+    private static function renderMetric($command, $role = 'metric', $masked = false)
     {
         return '<div class="localhomeconnect-metric"><span class="localhomeconnect-caption">'
             . htmlspecialchars($command->getName(), ENT_QUOTES, 'UTF-8') . '</span>'
-            . self::renderLiveWidgetValue($command, $role, true) . '</div>';
+            . self::renderLiveWidgetValue($command, $role, true, $masked) . '</div>';
     }
 
     /** Laisser Jeedom gérer les actions sans état exploitable ou bornes fiables. */
@@ -2823,17 +2869,25 @@ class localhomeconnect extends eqLogic
      * @param string $group Groupe visuel.
      * @param string $commandHtml Contenu déjà composé, sinon rendu individuel.
      * @param string $extraClass Classe complémentaire.
+     * @param bool|null $cycleIdle Four à l’arrêt, ou null en l’absence de suivi.
      * @return string
      */
-    private function renderWidgetCommandCard($command, $version, $canExecute, $group, $commandHtml, $extraClass = '')
+    private function renderWidgetCommandCard($command, $version, $canExecute, $group, $commandHtml, $extraClass = '', $cycleIdle = null)
     {
         $feature = (string) $command->getConfiguration('feature', '');
         $disabled = !$canExecute && $command->getType() === 'action' ? ' localhomeconnect-command-disabled' : '';
         if ($commandHtml === '' && $this->widgetLayout() !== 'native' && $command->getType() === 'info'
             && $command->getSubType() === 'numeric' && self::usesDefaultTemplate($command, $version)) {
-            $commandHtml = self::renderMetric($command);
+            $cycleMetric = $cycleIdle !== null && in_array($feature, array(
+                'BSH.Common.Option.ProgramProgress', 'BSH.Common.Option.ElapsedProgramTime', 'BSH.Common.Option.RemainingProgramTime',
+            ), true);
+            if ($cycleMetric) {
+                $extraClass .= ' localhomeconnect-cycle-metric';
+            }
+            $masked = $cycleMetric && $cycleIdle;
+            $commandHtml = self::renderMetric($command, 'metric', $masked);
             if ($command->getUnite() === '%') {
-                $commandHtml .= self::renderProgress($command);
+                $commandHtml .= self::renderProgress($command, $masked);
             }
         } elseif ($commandHtml !== '' && $command->getSubType() === 'slider') {
             $extraClass .= ' localhomeconnect-slider-card';
@@ -2911,9 +2965,9 @@ class localhomeconnect extends eqLogic
         return $html;
     }
 
-    private static function renderProgress($command)
+    private static function renderProgress($command, $masked = false)
     {
-        $value = $command->execCmd();
+        $value = $masked ? null : $command->execCmd();
         $level = is_numeric($value) ? max(0, min(100, (float) $value)) : null;
         return '<div class="localhomeconnect-progress" data-progress-cmd_id="' . (int) $command->getId()
             . '" role="progressbar" aria-label="' . htmlspecialchars($command->getName(), ENT_QUOTES, 'UTF-8') . '" aria-valuemin="0" aria-valuemax="100"'
@@ -2926,14 +2980,15 @@ class localhomeconnect extends eqLogic
      * @param cmd|null $command Commande d'information.
      * @param string $role Rôle dans la carte.
      * @param bool $history Autorise l'ouverture de l'historique.
+     * @param bool $masked Masque uniquement la valeur affichée.
      * @return string
      */
-    private static function renderLiveWidgetValue($command, $role, $history)
+    private static function renderLiveWidgetValue($command, $role, $history, $masked = false)
     {
         if (!is_object($command)) {
             return '<span class="localhomeconnect-live-value" data-zone-role="' . $role . '">—</span>';
         }
-        $value = (string) $command->execCmd();
+        $value = $masked ? '' : (string) $command->execCmd();
         $unit = trim((string) $command->getUnite());
         $display = trim($value) === '' ? '—' : $value;
         if ($display !== '—' && $unit !== '' && stripos($display, $unit) === false) {

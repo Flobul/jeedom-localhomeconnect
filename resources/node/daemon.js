@@ -246,6 +246,7 @@ class ApplianceRuntime {
     this.profile = parseProfile(this.configuration.deviceDescriptionPath, this.configuration.featureMappingPath);
     this.description = new Map();
     this.values = new Map();
+    this.manualOptionUids = new Set();
     this.info = {};
     this.connected = false;
     this.connectionState = "offline";
@@ -491,6 +492,7 @@ class ApplianceRuntime {
     }
     if (message.resource === "/ro/allMandatoryValues" && message.action === "RESPONSE") {
       this.values.clear();
+      this.manualOptionUids.clear();
     }
     if (String(message.resource || "").startsWith("/ro/")) {
       for (const item of data) {
@@ -502,6 +504,7 @@ class ApplianceRuntime {
           // information. Il est déballé pour que chaque option redevienne une
           // info typée au lieu d'une chaîne JSON illisible.
           this.containerValues.add(uid);
+          this.manualOptionUids.delete(uid);
           if (this.applyProgramPointer(uid, envelope)) programStateChanged = true;
           for (const entry of envelope) {
             for (const optionUid of this.captureProgramOptions(entry)) changedUids.add(optionUid);
@@ -510,6 +513,9 @@ class ApplianceRuntime {
         }
         this.containerValues.delete(uid);
         this.values.set(uid, item.value);
+        // Seule une valeur directe peut être manuelle, jamais une option
+        // extraite de la réponse à une commande ou d'un programme.
+        if (this.isKnownProgramOption(uid)) this.manualOptionUids.add(uid);
         changedUids.add(uid);
         if (this.applyProgramRootValue(uid, item.value)) programStateChanged = true;
         if (this.isOptionOfSelectedProgram(uid)) this.optionContextProgram = this.selectedProgram;
@@ -535,6 +541,16 @@ class ApplianceRuntime {
         const known = this.programForRaw(raw);
         this.availablePrograms.set(raw, known || { uid: raw, uidHex: normalizeUid(raw), feature: `uid_${normalizeUid(raw)}`, name: `Programme ${raw}` });
       }
+    }
+    // Les racines peuvent suivre la consigne dans la même notification.
+    // Un programme ne doit pas hériter d'une ancienne valeur manuelle.
+    const hasProgram = (this.selectedProgram != null && this.selectedProgram !== 0)
+      || (this.activeProgram != null && this.activeProgram !== 0);
+    if (hasProgram && this.manualOptionUids.size) {
+      for (const uid of this.manualOptionUids) {
+        if (!changedUids.has(uid)) this.values.delete(uid);
+      }
+      this.manualOptionUids.clear();
     }
     if (this.initializing) return;
     if (schemaChanged || [...changedUids].some(uid => !this.advertisedEntityUids.has(uid))) {
@@ -616,6 +632,8 @@ class ApplianceRuntime {
     for (const option of Array.isArray(item?.options) ? item.options : []) {
       const uid = normalizeUid(option?.uid);
       if (uid && Object.prototype.hasOwnProperty.call(option, "value")) {
+        // Le POST peut fournir une option que le GET de confirmation omet.
+        this.manualOptionUids.delete(uid);
         this.values.set(uid, option.value);
         captured.push(uid);
       }
@@ -648,7 +666,7 @@ class ApplianceRuntime {
   entityForUid(uid) {
     const normalized = normalizeUid(uid);
     if (!normalized || !this.values.has(normalized)) return null;
-    if (this.isKnownProgramOption(normalized) && !this.isOptionOfSelectedProgram(normalized)) return null;
+    if (!this.shouldPublishValue(normalized)) return null;
     const entity = entityFor(normalized, this.values.get(normalized), this.descriptionForUid(normalized), this.profile);
     if (!entity) return null;
     entity.writable = this.isWritable(entity.uidNumber) && !entity.dangerous;
@@ -694,7 +712,7 @@ class ApplianceRuntime {
     this.changedValueUids.clear();
     const entities = [];
     for (const [uid, rawValue] of this.values.entries()) {
-      if (this.isKnownProgramOption(uid) && !this.isOptionOfSelectedProgram(uid)) continue;
+      if (!this.shouldPublishValue(uid)) continue;
       const description = this.displayDescriptionForUid(uid);
       const entity = entityFor(uid, rawValue, description, this.profile);
       if (!entity) continue;
@@ -861,6 +879,15 @@ class ApplianceRuntime {
     const targetUid = normalizeUid(uid);
     if (!programUid || !targetUid) return false;
     return (this.profile.programOptionsByUid[programUid] || []).some(option => normalizeUid(option.refUID) === targetUid);
+  }
+
+  // Les options reçues en pilotage manuel restent lisibles. Ne pas assouplir
+  // isOptionOfSelectedProgram : cette méthode sert aussi à préparer un départ.
+  shouldPublishValue(uid) {
+    if (!this.isKnownProgramOption(uid)) return true;
+    if (this.selectedProgram != null && this.selectedProgram !== 0) return this.isOptionOfSelectedProgram(uid);
+    const value = this.values.get(uid);
+    return this.manualOptionUids.has(uid) && value != null && (typeof value !== "string" || value.trim() !== "");
   }
 
   isKnownProgramOption(uid) {

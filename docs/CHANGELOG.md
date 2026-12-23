@@ -1,9 +1,11 @@
 # Changelog
-## Non publié
-
-
 
 ## Non publié
+
+## Version 0.14.0 (24/12/2026)
+
+- Quand le four ne signale aucun programme sélectionné ou actif, Jeedom reçoit désormais la température cible réglée en façade. Cette consigne reste distincte de la température mesurée et ne remplace pas celle du programme suivant.
+- Quand le four est inactif, prêt, éteint ou en veille, le widget LocalHomeConnect masque la barre de progression et remplace les temps et le pourcentage du dernier programme par un tiret. Les valeurs restent visibles en pause et à la fin de la cuisson.
 
 ## Version 0.13.0 (17/12/2026)
 
@@ -12,11 +14,9 @@
 
 ## Version 0.12.0 (08/11/2026)
 - Le brouillon Community inclut un diagnostic technique propre au plugin, agrégé et sans identifiants ni secrets, sans connexion aux appareils.
-
 - Le bouton Community est harmonisé et placé dans un bloc distinct à droite des actions de gestion, sur la même ligne lorsque la largeur le permet.
-
-
 - Ajout d’un accès Community avec aperçu et diagnostic facultatif limité à des compteurs non sensibles.
+
 ## Version 0.11.0 (15/10/2026)
 
 - Réorganisation interne du plugin et alignement de la version du démon Node avec celle déclarée par Jeedom.
