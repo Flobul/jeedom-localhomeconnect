@@ -2,6 +2,11 @@
 
 ## Non publié
 
+## Version 0.14.1 (24/12/2026)
+
+- Sur les fours qui signalent un programme actif sans sélection exploitable, la température cible réglée en façade remonte aussi lorsque le programme sélectionné ne décrit pas cette option, notamment avec l’ajout de vapeur.
+- Les programmes du four ne portent plus de noms de boissons. Les libellés du programme actif, du programme sélectionné et de la liste de choix tiennent compte du profil de l’appareil.
+
 ## Version 0.14.0 (24/12/2026)
 
 - Quand le four ne signale aucun programme sélectionné ou actif, Jeedom reçoit désormais la température cible réglée en façade. Cette consigne reste distincte de la température mesurée et ne remplace pas celle du programme suivant.

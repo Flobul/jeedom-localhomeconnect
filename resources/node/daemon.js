@@ -477,6 +477,7 @@ class ApplianceRuntime {
     this.lastSeen = timestamp();
     this.lastFrameAt = Date.now();
     const data = (Array.isArray(message.data) ? message.data : []).flatMap(item => unwrapListEnvelope(item) || [item]);
+    const previousActive = this.activeProgram || 0;
     const changedUids = new Set();
     let schemaChanged = false;
     let programStateChanged = false;
@@ -542,15 +543,18 @@ class ApplianceRuntime {
         this.availablePrograms.set(raw, known || { uid: raw, uidHex: normalizeUid(raw), feature: `uid_${normalizeUid(raw)}`, name: `Programme ${raw}` });
       }
     }
-    // Les racines peuvent suivre la consigne dans la même notification.
-    // Un programme ne doit pas hériter d'une ancienne valeur manuelle.
-    const hasProgram = (this.selectedProgram != null && this.selectedProgram !== 0)
-      || (this.activeProgram != null && this.activeProgram !== 0);
-    if (hasProgram && this.manualOptionUids.size) {
-      for (const uid of this.manualOptionUids) {
-        if (!changedUids.has(uid)) this.values.delete(uid);
-      }
-      this.manualOptionUids.clear();
+    // Les racines peuvent suivre les options dans la même notification. Sur
+    // certains fours, seule la racine active est renseignée et le profil du
+    // programme sélectionné ne décrit pas la consigne réglée en façade.
+    const active = this.activeProgram || 0;
+    for (const uid of this.manualOptionUids) {
+      const ovenSetpoint = active > 0 && this.profile.featuresByUid[uid] === "Cooking.Oven.Option.SetpointTemperature"
+        && !this.isOptionOfSelectedProgram(uid);
+      const received = changedUids.has(uid);
+      if ((received || previousActive === active) && ((!active && !this.selectedProgram) || ovenSetpoint)) continue;
+      // Ne pas transmettre une ancienne consigne au programme suivant.
+      if (!received) this.values.delete(uid);
+      this.manualOptionUids.delete(uid);
     }
     if (this.initializing) return;
     if (schemaChanged || [...changedUids].some(uid => !this.advertisedEntityUids.has(uid))) {
@@ -885,9 +889,9 @@ class ApplianceRuntime {
   // isOptionOfSelectedProgram : cette méthode sert aussi à préparer un départ.
   shouldPublishValue(uid) {
     if (!this.isKnownProgramOption(uid)) return true;
-    if (this.selectedProgram != null && this.selectedProgram !== 0) return this.isOptionOfSelectedProgram(uid);
+    if (!this.manualOptionUids.has(uid)) return Boolean(this.selectedProgram) && this.isOptionOfSelectedProgram(uid);
     const value = this.values.get(uid);
-    return this.manualOptionUids.has(uid) && value != null && (typeof value !== "string" || value.trim() !== "");
+    return value != null && (typeof value !== "string" || value.trim() !== "");
   }
 
   isKnownProgramOption(uid) {
@@ -901,7 +905,7 @@ class ApplianceRuntime {
     const values = [];
     for (const option of this.profile.programOptionsByUid[programUid] || []) {
       const uid = normalizeUid(option.refUID);
-      if (!uid || !this.isSelectedProgramOptionWritable(uid) || !this.values.has(uid)) continue;
+      if (!uid || this.manualOptionUids.has(uid) || !this.isSelectedProgramOptionWritable(uid) || !this.values.has(uid)) continue;
       const value = this.values.get(uid);
       if (value === undefined || value === null) continue;
       values.push({ uid: Number.parseInt(uid, 16), value });

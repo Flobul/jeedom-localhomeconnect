@@ -140,9 +140,9 @@ final class LocalHomeConnectTranslator
     /**
      * Libellé officiel d'un programme de boisson Home Connect.
      *
-     * Les machines à café annoncent leurs boissons avec des noms traduits dans
-     * la langue de l'appareil. Les identifiants de programme étant universels,
-     * leur libellé exact est retrouvé sans traduction hasardeuse.
+     * Les noms de boissons peuvent être localisés par la machine à café.
+     * Ce dictionnaire ne s'applique pas aux autres appareils, qui peuvent
+     * réutiliser les mêmes identifiants pour leurs propres programmes.
      *
      * @param int $uid Identifiant de programme.
      * @return string|null Libellé, ou null si le programme n'est pas une boisson.

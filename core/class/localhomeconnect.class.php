@@ -19,7 +19,7 @@ require_once __DIR__ . '/LocalHomeConnectStorage.php';
  */
 class localhomeconnect extends eqLogic
 {
-    public static $_pluginVersion = '0.14.0';
+    public static $_pluginVersion = '0.14.1';
     public static $_widgetPossibility = array('custom' => true, 'custom::layout' => true);
     public static $_encryptConfigKey = array('homeconnect_password', 'daemon_token');
 
@@ -1371,6 +1371,29 @@ class localhomeconnect extends eqLogic
     }
 
     /**
+     * Les UID sont propres au profil. Un four et une machine à café peuvent
+     * annoncer le même numéro pour deux programmes sans rapport.
+     *
+     * @param localhomeconnect $eqLogic Équipement.
+     * @param mixed $uid Identifiant du programme.
+     * @param string $feature Fonction annoncée par le profil ou libellé de secours.
+     * @return string
+     */
+    private static function programLabel($eqLogic, $uid, $feature)
+    {
+        $type = strtolower(trim((string) $eqLogic->getConfiguration('device_type', '')));
+        $coffee = $type === 'coffeemaker' || $type === 'coffeemachine';
+        $beverage = preg_match('/^ConsumerProducts\.CoffeeMaker\.Program\.(Beverage|CoffeeWorld)\./i', $feature);
+        if (($coffee && stripos($feature, '.Program.') === false) || (($coffee || $type === '') && $beverage)) {
+            $label = LocalHomeConnectTranslator::beverage((int) $uid);
+            if ($label !== null) {
+                return $label;
+            }
+        }
+        return LocalHomeConnectTranslator::program($feature);
+    }
+
+    /**
      * Met à jour les états de programme sans sauvegarder leurs commandes.
      *
      * @param localhomeconnect $eqLogic Équipement.
@@ -1384,11 +1407,11 @@ class localhomeconnect extends eqLogic
     {
         $eqLogic->checkAndUpdateCmd(
             'selected_program',
-            $selectedName !== '' ? LocalHomeConnectTranslator::program($selectedName) : ''
+            $selectedName !== '' ? self::programLabel($eqLogic, $selected, $selectedName) : ''
         );
         $eqLogic->checkAndUpdateCmd(
             'active_program',
-            $activeName !== '' ? LocalHomeConnectTranslator::program($activeName) : ''
+            $activeName !== '' ? self::programLabel($eqLogic, $active, $activeName) : ''
         );
         $eqLogic->checkAndUpdateCmd('selected_program_uid', is_numeric($selected) ? (int) $selected : 0);
     }
@@ -1745,19 +1768,22 @@ class localhomeconnect extends eqLogic
      *
      * @param string $existing Liste actuellement enregistrée dans Jeedom.
      * @param string $generated Liste calculée depuis le profil Home Connect.
+     * @param array<int,string> $obsoleteLabels Anciens libellés automatiques à remplacer à l'identique.
      * @return string
      */
-    private static function mergeCommandListValue($existing, $generated)
+    private static function mergeCommandListValue($existing, $generated, $obsoleteLabels = array())
     {
         $entries = array();
-        foreach (array($existing, $generated) as $listValue) {
+        foreach (array($existing, $generated) as $source => $listValue) {
             foreach (explode(';', (string) $listValue) as $entry) {
                 if ($entry === '') {
                     continue;
                 }
                 $parts = explode('|', $entry, 2);
                 $raw = trim((string) $parts[0]);
-                if ($raw === '' || array_key_exists($raw, $entries)) {
+                $replace = $source === 1 && isset($obsoleteLabels[$raw])
+                    && ($entries[$raw] ?? null) === $obsoleteLabels[$raw];
+                if ($raw === '' || (array_key_exists($raw, $entries) && !$replace)) {
                     continue;
                 }
                 $entries[$raw] = isset($parts[1]) ? (string) $parts[1] : $raw;
@@ -2079,16 +2105,21 @@ class localhomeconnect extends eqLogic
     {
         $choices = array();
         $labels = array();
+        $obsoleteLabels = array();
         foreach ($programs as $program) {
             if (!is_array($program) || !isset($program['uid'])) {
                 continue;
             }
             $uid = (int) $program['uid'];
-            // Les identifiants de boisson Home Connect sont universels : leur
-            // libellé est plus fiable que le nom traduit par l'appareil.
-            $label = LocalHomeConnectTranslator::beverage($uid);
-            if ($label === null) {
-                $label = LocalHomeConnectTranslator::program((string) ($program['feature'] ?? $program['name'] ?? $uid));
+            $feature = (string) ($program['feature'] ?? $program['name'] ?? $uid);
+            $label = self::programLabel($eqLogic, $uid, $feature);
+            // Avant correction, la liste conservait les noms de boissons même
+            // sur les fours. Seul le libellé généré exact peut être remplacé.
+            if (stripos($feature, 'Cooking.Oven.Program.') === 0) {
+                $oldLabel = LocalHomeConnectTranslator::beverage($uid);
+                if ($oldLabel !== null && $oldLabel !== $label) {
+                    $obsoleteLabels[$uid] = $oldLabel;
+                }
             }
             $choices[] = $uid . '|' . str_replace(array('|', ';'), '-', $label);
             $labels[$uid] = $label;
@@ -2144,7 +2175,8 @@ class localhomeconnect extends eqLogic
         }
         $select->setConfiguration('listValue', self::mergeCommandListValue(
             (string) $select->getConfiguration('listValue', ''),
-            implode(';', $choices)
+            implode(';', $choices),
+            (int) $select->getConfiguration('manual_override', 0) === 1 ? array() : $obsoleteLabels
         ));
         self::saveCommandIfChanged($select);
 

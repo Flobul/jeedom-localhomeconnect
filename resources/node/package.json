@@ -1,6 +1,6 @@
 {
   "name": "jeedom-localhomeconnect-daemon",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "private": true,
   "description": "Local Home Connect WebSocket transport for the Jeedom LocalHomeConnect plugin",
   "license": "GPL-3.0-or-later",
