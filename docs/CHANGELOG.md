@@ -2,6 +2,11 @@
 
 ## Non publié
 
+## Version 0.14.2 (24/12/2026)
+
+- Le rafraîchissement d’un équipement conserve les choix **Afficher** et **Historiser** des commandes. Lorsqu’une commande redevient disponible, elle retrouve sa visibilité précédente.
+- Le contrôle du démon ne réactive plus les équipements désactivés, même si tous les appareils sont désactivés.
+
 ## Version 0.14.1 (24/12/2026)
 
 - Sur les fours qui signalent un programme actif sans sélection exploitable, la température cible réglée en façade remonte aussi lorsque le programme sélectionné ne décrit pas cette option, notamment avec l’ajout de vapeur.

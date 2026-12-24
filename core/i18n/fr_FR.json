@@ -1341,6 +1341,7 @@
         "Hors ligne": "Hors ligne",
         "Identifiant du programme actif": "Identifiant du programme actif",
         "Identifiant du programme sélectionné": "Identifiant du programme sélectionné",
+        "Activez au moins un équipement Home Connect": "Activez au moins un équipement Home Connect",
         "Importez au moins un profil Home Connect": "Importez au moins un profil Home Connect",
         "Importez un profil depuis la configuration du plugin": "Importez un profil depuis la configuration du plugin",
         "Impossible de lancer le démon LocalHomeConnect": "Impossible de lancer le démon LocalHomeConnect",

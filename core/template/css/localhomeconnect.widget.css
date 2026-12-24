@@ -23,6 +23,9 @@
   line-height: 1 !important;
   vertical-align: middle;
 }
+.localhomeconnect-widget .widget-name > .classTitreIcon.cmd.refresh[data-cmd_id=""] {
+  display: none !important;
+}
 .localhomeconnect-widget .widget-name > .classTitreIcon.cmd.refresh {
   margin: unset !important; 
 }

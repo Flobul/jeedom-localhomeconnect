@@ -19,7 +19,7 @@ require_once __DIR__ . '/LocalHomeConnectStorage.php';
  */
 class localhomeconnect extends eqLogic
 {
-    public static $_pluginVersion = '0.14.1';
+    public static $_pluginVersion = '0.14.2';
     public static $_widgetPossibility = array('custom' => true, 'custom::layout' => true);
     public static $_encryptConfigKey = array('homeconnect_password', 'daemon_token');
 
@@ -743,6 +743,7 @@ class localhomeconnect extends eqLogic
         $enabled = array_filter(self::byType(__CLASS__), function ($eqLogic) {
             return $eqLogic->getIsEnable() && trim((string) $eqLogic->getConfiguration('profile_id', '')) !== '';
         });
+        $hasDisabledEquipment = false;
         if (count($enabled) === 0) {
             $profiles = self::profiles();
             if (count($profiles) > 0) {
@@ -755,11 +756,12 @@ class localhomeconnect extends eqLogic
                         continue;
                     }
                     $existing = self::byHaId($haId);
+                    // Un profil sur disque ne vaut pas autorisation de réactiver l'appareil.
+                    if (is_object($existing) && !$existing->getIsEnable()) {
+                        $hasDisabledEquipment = true;
+                        continue;
+                    }
                     if (is_object($existing) && trim((string) $existing->getConfiguration('profile_id', '')) !== '') {
-                        if (!$existing->getIsEnable()) {
-                            $existing->setIsEnable(1);
-                            $existing->save();
-                        }
                         continue;
                     }
                     try {
@@ -775,7 +777,9 @@ class localhomeconnect extends eqLogic
         }
         if (count($enabled) === 0) {
             $return['launchable'] = 'nok';
-            $return['launchable_message'] = __('Importez au moins un profil Home Connect', __FILE__);
+            $return['launchable_message'] = $hasDisabledEquipment
+                ? __('Activez au moins un équipement Home Connect', __FILE__)
+                : __('Importez au moins un profil Home Connect', __FILE__);
             return $return;
         }
         try {
@@ -1562,6 +1566,7 @@ class localhomeconnect extends eqLogic
                 $translatedName = __('État technique', __FILE__) . ' - ' . $translatedName;
             }
             $info->setType('info');
+            self::restoreObsoleteCommand($info);
             $hasCurrentValue = empty($entity['valueMissing']) && empty($entity['commandOnly']);
             $translatedStates = array();
             foreach ($states as $rawState => $stateLabel) {
@@ -1576,14 +1581,12 @@ class localhomeconnect extends eqLogic
                     '/Cooking\.Hob\.Status(?:\.Zone\.\d+)?\.(?:Position|LengthX|LengthY|Shape|ZoneSelector)$/i',
                     $feature
                 ) === 1;
-                $info->setIsVisible(
-                    $hasCurrentValue
-                    && !$technicalHobGeometry
-                    && in_array((string) ($entity['category'] ?? ''), array('status', 'program', 'phases', 'options', 'settings', 'events'), true)
-                    ? 1
-                    : 0
-                );
-                $info->setIsHistorized(self::shouldHistorize($feature, $metadata, $subType) ? 1 : 0);
+                $visibleByDefault = !$technicalHobGeometry && empty($entity['commandOnly'])
+                    && in_array((string) ($entity['category'] ?? ''), array('status', 'program', 'phases', 'options', 'settings', 'events'), true);
+                self::syncCommandVisibility($info, $visibleByDefault, $hasCurrentValue);
+                if ($isNewCommand) {
+                    $info->setIsHistorized(self::shouldHistorize($feature, $metadata, $subType) ? 1 : 0);
+                }
                 $info->setConfiguration('uid', (int) ($entity['uidNumber'] ?? hexdec($uid)));
                 $info->setConfiguration('uid_hex', $uid);
                 $info->setConfiguration('feature', $feature);
@@ -1602,9 +1605,6 @@ class localhomeconnect extends eqLogic
                     ? self::normalizeUnit((string) ($metadata['unit'] ?? ''))
                     : '';
                 $info->setUnite($unit);
-            } elseif ((int) $info->getConfiguration('obsolete', 0) === 1) {
-                $info->setConfiguration('obsolete', 0);
-                $info->setIsVisible((int) $info->getConfiguration('visible_before_obsolete', 1));
             }
             self::saveCommandIfChanged($info);
 
@@ -1719,12 +1719,51 @@ class localhomeconnect extends eqLogic
             $command->setIsVisible(0);
             $change = 1;
         } elseif (!$obsolete && $currentlyObsolete) {
-            $command->setConfiguration('obsolete', 0);
-            $command->setIsVisible((int) $command->getConfiguration('visible_before_obsolete', 1));
+            self::restoreObsoleteCommand($command);
             $change = -1;
         }
         self::saveCommandIfChanged($command);
         return $change;
+    }
+
+    /**
+     * Les valeurs par défaut ne s'appliquent qu'à la création. Une indisponibilité
+     * temporaire masque la commande sans effacer le choix enregistré dans Jeedom.
+     *
+     * @param localhomeconnectCmd $command Commande synchronisée.
+     * @param bool $defaultVisible Visibilité initiale lorsque la commande est disponible.
+     * @param bool $available La commande peut être affichée actuellement.
+     * @return void
+     */
+    private static function syncCommandVisibility($command, $defaultVisible, $available = true)
+    {
+        $new = (int) $command->getId() <= 0;
+        $saved = $command->getConfiguration('visible_before_unavailable', '');
+        if (!$available) {
+            if ($saved === '') {
+                $command->setConfiguration('visible_before_unavailable', $new ? (int) $defaultVisible : (int) $command->getIsVisible());
+            }
+            $command->setIsVisible(0);
+        } elseif ($saved !== '') {
+            $command->setIsVisible((int) $saved);
+            $command->setConfiguration('visible_before_unavailable', null);
+        } elseif ($new) {
+            $command->setIsVisible((int) $defaultVisible);
+        }
+    }
+
+    /**
+     * Restaure le choix antérieur si le profil annonce de nouveau une commande.
+     *
+     * @param localhomeconnectCmd $command Commande retrouvée.
+     * @return void
+     */
+    private static function restoreObsoleteCommand($command)
+    {
+        if ((int) $command->getConfiguration('obsolete', 0) === 1) {
+            $command->setConfiguration('obsolete', 0);
+            $command->setIsVisible((int) $command->getConfiguration('visible_before_obsolete', 1));
+        }
     }
 
     /**
@@ -1961,12 +2000,9 @@ class localhomeconnect extends eqLogic
             $command->setEqLogic_id($eqLogic->getId());
             $command->setLogicalId($logicalId);
         }
+        self::restoreObsoleteCommand($command);
         if ((int) $command->getConfiguration('manual_override', 0) === 1) {
-            if ((int) $command->getConfiguration('obsolete', 0) === 1) {
-                $command->setConfiguration('obsolete', 0);
-                $command->setIsVisible((int) $command->getConfiguration('visible_before_obsolete', 1));
-                self::saveCommandIfChanged($command);
-            }
+            self::saveCommandIfChanged($command);
             return $command;
         }
         $command->setType('action');
@@ -1974,7 +2010,7 @@ class localhomeconnect extends eqLogic
         if ($isNewCommand) {
             $command->setName(self::uniqueCommandName($nameIndex, $command, $name, $uid));
         }
-        $command->setIsVisible($requiresOptIn ? 0 : 1);
+        self::syncCommandVisibility($command, true, !$requiresOptIn);
         $command->setConfiguration('operation', 'write');
         $command->setConfiguration('uid', $uid);
         $command->setConfiguration('generated', 1);
@@ -2134,7 +2170,8 @@ class localhomeconnect extends eqLogic
             }
             $visible = $logicalId !== 'selected_program' || !$canSelect;
             self::applyGeneratedName($command, $name);
-            $command->setType('info')->setSubType('string')->setIsVisible($visible ? 1 : 0);
+            $command->setType('info')->setSubType('string');
+            self::syncCommandVisibility($command, $visible);
             $command->setConfiguration('category', 'program')->setConfiguration('generated', 1);
             self::saveCommandIfChanged($command);
         }
@@ -2155,7 +2192,7 @@ class localhomeconnect extends eqLogic
             foreach (array('select_program', 'start_program') as $logicalId) {
                 $existing = $eqLogic->getCmd('action', $logicalId);
                 if (is_object($existing)) {
-                    $existing->setIsVisible(0);
+                    self::syncCommandVisibility($existing, true, false);
                     self::saveCommandIfChanged($existing);
                 }
             }
@@ -2167,7 +2204,8 @@ class localhomeconnect extends eqLogic
             $select->setEqLogic_id($eqLogic->getId())->setLogicalId('select_program');
         }
         self::applyGeneratedName($select, __('Choisir le programme', __FILE__));
-        $select->setType('action')->setSubType('select')->setIsVisible($canSelect ? 1 : 0);
+        $select->setType('action')->setSubType('select');
+        self::syncCommandVisibility($select, true, $canSelect);
         $select->setConfiguration('operation', 'select_program')->setConfiguration('generated', 1);
         $selectedInfo = $eqLogic->getCmd('info', 'selected_program_uid');
         if (is_object($selectedInfo)) {
@@ -2186,7 +2224,8 @@ class localhomeconnect extends eqLogic
             $start->setEqLogic_id($eqLogic->getId())->setLogicalId('start_program');
         }
         self::applyGeneratedName($start, __('Démarrer le programme sélectionné', __FILE__));
-        $start->setType('action')->setSubType('other')->setIsVisible($canStart ? 1 : 0);
+        $start->setType('action')->setSubType('other');
+        self::syncCommandVisibility($start, true, $canStart);
         $start->setConfiguration('operation', 'start_program')->setConfiguration('generated', 1);
         self::saveCommandIfChanged($start);
     }
@@ -2206,7 +2245,8 @@ class localhomeconnect extends eqLogic
                 $command->setEqLogic_id($eqLogic->getId())->setLogicalId($logicalId);
             }
             self::applyGeneratedName($command, $definition[0]);
-            $command->setType('info')->setSubType($definition[1])->setIsVisible(0);
+            $command->setType('info')->setSubType($definition[1]);
+            self::syncCommandVisibility($command, false);
             self::saveCommandIfChanged($command);
         }
         foreach (array('refresh' => array(__('Rafraîchir', __FILE__), 'refresh')) as $logicalId => $definition) {
@@ -2217,7 +2257,7 @@ class localhomeconnect extends eqLogic
             }
             self::applyGeneratedName($command, $definition[0]);
             $command->setType('action')->setSubType('other');
-            $command->setIsVisible(1);
+            self::syncCommandVisibility($command, true);
             $command->setConfiguration('operation', $definition[1]);
             self::saveCommandIfChanged($command);
         }
@@ -2491,7 +2531,7 @@ class localhomeconnect extends eqLogic
         $replace['#device_type#'] = htmlspecialchars($deviceType, ENT_QUOTES, 'UTF-8');
         $replace['#commands#'] = $this->renderWidgetCommands($version, $isOnline);
         $refresh = $this->getCmd('action', 'refresh');
-        $replace['#refresh_id#'] = is_object($refresh) ? (int) $refresh->getId() : '';
+        $replace['#refresh_id#'] = is_object($refresh) && $refresh->getIsVisible() ? (int) $refresh->getId() : '';
         $replace['#connected_id#'] = is_object($connected) ? (int) $connected->getId() : '';
         $replace['#online#'] = $isOnline ? 'true' : 'false';
         $templateName = 'localhomeconnect.device.template';

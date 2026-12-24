@@ -1341,6 +1341,7 @@
         "Hors ligne": "Non in linea",
         "Identifiant du programme actif": "ID del programma attivo",
         "Identifiant du programme sélectionné": "ID del programma selezionato",
+        "Activez au moins un équipement Home Connect": "Attiva almeno un dispositivo Home Connect",
         "Importez au moins un profil Home Connect": "Importa almeno un profilo Home Connect",
         "Importez un profil depuis la configuration du plugin": "Importa un profilo dalle impostazioni del plugin",
         "Impossible de lancer le démon LocalHomeConnect": "Impossibile avviare il demone LocalHomeConnect",
